@@ -165,42 +165,37 @@
 
 ---
 
-## 📝 Твои ответы (заполни и скинь мне):
+## 📝 Принятые решения (зафиксировано 10.12.2026 — реализовано в v0.1–v0.2 Beta)
 
 ```markdown
-## 1. MVP Must Have:
-- 
-- 
-- 
+## 1. MVP Must Have (Реализовано):
+- Извлечение субтитров на YouTube (timedtext + DOM fallback) и стримингах (iframe/HLS/PlayerJS)
+- Кликабельная строка субтитров поверх видео (с поддержкой fullscreen и автопаузой)
+- Перевод слова по клику (Google Translate из коробки, без ключей)
+- Локальный словарь в Popup + экспорт JSON
+- Telegram Mini App со свайп-карточками (SM-2) и Telegram CloudStorage
 
-## 2. OpenRouter:
-- 
+## 2. Провайдеры и AI:
+- По умолчанию: Google Translate (0 ₽, без ключа) через background Service Worker
+- Опционально в настройках: LibreTranslate, DeepL, Яндекс
+- Следующий шаг: OpenRouter (ключ пользователя, бесплатные модели для контекста и мнемоник)
 
-## 3. Mini App Data:
-- 
+## 3. Mini App & Синхронизация (0 ₽, без своего сервера):
+- Хранилище в Mini App: Telegram.WebApp.CloudStorage (с чанками по 3.5 КБ) + localStorage fallback
+- Перенос слов между ПК и телефоном: приватный GitHub Gist пользователя (токен с правом gist) + ручной импорт/экспорт JSON
+- Хостинг Mini App: GitHub Pages (https://paltsemvnebo.github.io/english-subtitle-learner/)
+- Бот: @lyazgin_esl_bot (https://t.me/lyazgin_esl_bot)
 
 ## 4. Site Adapters:
-- 
+- Двойная MV3-архитектура: MAIN-world bridge (перехват fetch/XHR/HLS/player globals) + ISOLATED-world UI (all_frames: true)
+- Автоопределение языка трека по тексту реплик + фильтрация мультисезонных плейлистов
 
 ## 5. UX:
-- 
+- Собственная полупрозрачная строка субтитров поверх видео + бейдж ESL в углу плеера
+- Автопауза при клике на слово, клик мимо тултипа закрывает его и продолжает просмотр
 
-## 6. Monetization:
-- 
-
-## 7. Tech:
-- 
-
-## 8. Timeline:
-- 
-
-## 9. Team/Risks:
-- 
-
-## 10. DoD v0.1:
-1. 
-2. 
-3. 
+## 6. Монетизация / Инфраструктура:
+- 100% Client-Side, Zero-Cost: ноль своих серверов, ноль расходов и лимитов со стороны автора
 ```
 
 ---
