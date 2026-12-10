@@ -397,3 +397,8 @@
   color: #cbd5e1;
   line-height: 1.35;
 }
+
+.esl-subtitle-bar ::selection {
+  background: rgba(56, 189, 248, 0.45);
+  color: #ffffff;
+}

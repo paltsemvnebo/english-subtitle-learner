@@ -7,6 +7,7 @@ export type SubtitleDisplayMode = 'dual' | 'en' | 'ru';
 
 export interface SubtitleBarOptions {
   onWordClick: (word: string, cue: SubtitleCue, element: Element, event: MouseEvent) => void;
+  onPhraseSelect?: (phrase: string, cue: SubtitleCue, rect: DOMRect) => void;
   onModeChange?: (mode: SubtitleDisplayMode) => void;
 }
 
@@ -23,15 +24,19 @@ export class SubtitleBar {
   private hasSubtitles = false;
   private savedWords = new Set<string>();
   private onWordClick: SubtitleBarOptions['onWordClick'];
+  private onPhraseSelect?: SubtitleBarOptions['onPhraseSelect'];
   private onModeChange?: SubtitleBarOptions['onModeChange'];
+  private justSelectedPhrase = false;
   private boundHandleFullscreen: () => void;
 
   constructor(options: SubtitleBarOptions) {
     this.onWordClick = options.onWordClick;
+    this.onPhraseSelect = options.onPhraseSelect;
     this.onModeChange = options.onModeChange;
 
     this.bar = document.createElement('div');
     this.bar.className = 'esl-subtitle-bar hidden';
+    this.bar.addEventListener('mouseup', (e) => this.handleMouseUp(e));
 
     this.controls = document.createElement('div');
     this.controls.className = 'esl-controls-top-right';
@@ -177,9 +182,34 @@ export class SubtitleBar {
       });
 
       highlighter.attachToContainer(this.bar, (word, el, event) => {
+        if (this.justSelectedPhrase) return;
         this.onWordClick(word, cueForClick, el, event);
       });
     }
+  }
+
+  private handleMouseUp(e: MouseEvent): void {
+    if (!this.currentEnCue || !this.onPhraseSelect) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+
+    const range = sel.getRangeAt(0);
+    if (!this.bar.contains(range.commonAncestorContainer)) return;
+
+    const phrase = sel.toString().replace(/\s+/g, ' ').trim();
+    if (!phrase || phrase.length < 2) return;
+
+    // Only treat as phrase selection if it spans multiple words or explicit drag
+    if (!/\s/.test(phrase) && phrase.length < 2) return;
+
+    e.stopPropagation();
+    this.justSelectedPhrase = true;
+    setTimeout(() => {
+      this.justSelectedPhrase = false;
+    }, 120);
+
+    const rect = range.getBoundingClientRect();
+    this.onPhraseSelect(phrase, this.currentEnCue, rect);
   }
 
   private escapeHtml(text: string): string {

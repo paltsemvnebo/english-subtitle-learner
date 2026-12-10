@@ -29,6 +29,7 @@ const inFlightTranslations = new Set<string>();
 
 let subtitleBar: SubtitleBar | null = null;
 let currentMode: SubtitleDisplayMode = 'dual';
+let suppressOutsideClickUntil = 0;
 
 function getDefaultSettings(): ExtensionSettings {
   return {
@@ -117,6 +118,10 @@ function setupSubtitleBar(): void {
   subtitleBar = new SubtitleBar({
     onWordClick: (word, cue, element, event) => {
       handleWordClick(word, cue, element, event);
+    },
+    onPhraseSelect: (phrase, cue, rect) => {
+      suppressOutsideClickUntil = Date.now() + 250;
+      handleTermLookup(phrase, cue, rect);
     },
     onModeChange: (mode) => {
       currentMode = mode;
@@ -650,12 +655,19 @@ async function handleWordClick(
   element: Element,
   _event: MouseEvent
 ): Promise<void> {
+  await handleTermLookup(word, cue, element.getBoundingClientRect());
+}
+
+async function handleTermLookup(
+  word: string,
+  cue: SubtitleCue,
+  rect: DOMRect
+): Promise<void> {
   if (currentSettings.ui.autoPause !== false && activeVideo && !activeVideo.paused) {
     activeVideo.pause();
     pausedByOverlay = true;
   }
 
-  const rect = element.getBoundingClientRect();
   const position = {
     x: rect.left + rect.width / 2,
     y: rect.top,
@@ -753,6 +765,7 @@ function closeOverlay(): void {
 
 function setupGlobalClickDismiss(): void {
   document.addEventListener('click', (e) => {
+    if (Date.now() < suppressOutsideClickUntil) return;
     const target = e.target as HTMLElement | null;
     if (!target) return;
     if (target.closest('.esl-overlay') || subtitleBar?.containsElement(target)) {
