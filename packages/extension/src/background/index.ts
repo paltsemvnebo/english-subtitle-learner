@@ -25,6 +25,8 @@ const DEFAULT_SETTINGS: ExtensionSettings = {
     pauseOnHover: true,
     showSubtitleOverlay: true,
     subtitleMode: 'dual',
+    subtitleScale: 1,
+    subtitleOffset: { x: 0, y: 0 },
   },
   sites: {},
   sync: {

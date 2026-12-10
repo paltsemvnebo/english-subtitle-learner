@@ -146,6 +146,10 @@ export interface ExtensionSettings {
     showSubtitleOverlay?: boolean;
     /** Subtitle display mode: English only, Russian only, or Dual (EN + RU) */
     subtitleMode?: 'dual' | 'en' | 'ru';
+    /** Subtitle bar scale factor (0.75 - 1.6) */
+    subtitleScale?: number;
+    /** Custom subtitle position offset from default bottom-center */
+    subtitleOffset?: { x: number; y: number };
   };
   /** Site-specific settings */
   sites: Record<string, SiteSettings>;

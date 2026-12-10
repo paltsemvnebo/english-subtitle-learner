@@ -149,11 +149,31 @@ function setupSubtitleBar(): void {
       }).catch(() => {});
       updateCurrentCueDisplay();
     },
+    onScaleChange: (scale) => {
+      currentSettings.ui.subtitleScale = scale;
+      sendRuntimeMessage({
+        type: 'SETTINGS_CHANGED',
+        payload: { ui: { ...currentSettings.ui, subtitleScale: scale } },
+      }).catch(() => {});
+    },
+    onOffsetChange: (offset) => {
+      currentSettings.ui.subtitleOffset = offset;
+      sendRuntimeMessage({
+        type: 'SETTINGS_CHANGED',
+        payload: { ui: { ...currentSettings.ui, subtitleOffset: offset } },
+      }).catch(() => {});
+    },
     onNavigateCue: (direction) => {
       navigateCue(direction);
     },
   });
   subtitleBar.setMode(currentMode);
+  if (typeof currentSettings.ui.subtitleScale === 'number') {
+    subtitleBar.setScale(currentSettings.ui.subtitleScale);
+  }
+  if (currentSettings.ui.subtitleOffset) {
+    subtitleBar.setOffset(currentSettings.ui.subtitleOffset);
+  }
   subtitleBar.setEnabled(currentSettings.ui.showSubtitleOverlay !== false);
 
   // Load saved words to highlight in subtitles
@@ -412,6 +432,12 @@ async function handleMessage(message: ExtensionMessage, _sender: chrome.runtime.
         currentMode = message.payload.ui.subtitleMode;
         subtitleBar?.setMode(currentMode);
         updateCurrentCueDisplay();
+      }
+      if (typeof message.payload?.ui?.subtitleScale === 'number') {
+        subtitleBar?.setScale(message.payload.ui.subtitleScale);
+      }
+      if (message.payload?.ui?.subtitleOffset) {
+        subtitleBar?.setOffset(message.payload.ui.subtitleOffset);
       }
       return { success: true };
 

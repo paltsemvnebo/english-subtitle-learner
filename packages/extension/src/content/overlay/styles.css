@@ -281,10 +281,10 @@
   position: absolute;
   left: 50%;
   bottom: 58px;
-  transform: translateX(-50%);
+  transform: translate(calc(-50% + var(--esl-offset-x, 0px)), var(--esl-offset-y, 0px));
   z-index: 2147483645;
   max-width: min(calc(100% - 112px), 820px);
-  padding: 8px 16px;
+  padding: calc(8px * var(--esl-scale, 1)) calc(16px * var(--esl-scale, 1));
   border-radius: 8px;
   background: rgba(15, 23, 42, 0.82);
   backdrop-filter: blur(6px);
@@ -385,14 +385,14 @@
 
 /* Dual subtitle lines */
 .esl-subtitle-line--en {
-  font-size: 20px;
+  font-size: calc(20px * var(--esl-scale, 1));
   font-weight: 500;
   color: #f8fafc;
 }
 
 .esl-subtitle-line--ru {
   margin-top: 4px;
-  font-size: 15px;
+  font-size: calc(15px * var(--esl-scale, 1));
   font-weight: 400;
   color: #cbd5e1;
   line-height: 1.35;
@@ -477,4 +477,102 @@
 
 .esl-nav-btn:active {
   transform: translateY(-50%) scale(0.95);
+}
+
+/* Top-right scale pill */
+.esl-scale-group {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  overflow: hidden;
+  opacity: 0.78;
+  transition: opacity 0.15s ease;
+  pointer-events: auto;
+}
+
+.esl-scale-group:hover {
+  opacity: 1;
+}
+
+.esl-scale-btn {
+  border: none;
+  background: transparent;
+  color: #e2e8f0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 8px;
+  cursor: pointer;
+  line-height: 1;
+  user-select: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.esl-scale-btn:hover {
+  background: rgba(14, 165, 233, 0.35);
+  color: #ffffff;
+}
+
+.esl-scale-label {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  padding: 0 3px;
+  user-select: none;
+  cursor: pointer;
+}
+
+/* Subtle drag handle on top of subtitle bar (appears on hover / pause) */
+.esl-drag-handle {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 12px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: grab;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.esl-drag-handle::after {
+  content: '';
+  width: 20px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(148, 163, 184, 0.75);
+}
+
+.esl-subtitle-bar:hover .esl-drag-handle,
+.esl-subtitle-bar.esl-paused .esl-drag-handle,
+.esl-subtitle-bar.esl-dragging .esl-drag-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.esl-drag-handle:hover {
+  background: rgba(14, 165, 233, 0.85);
+}
+
+.esl-drag-handle:hover::after {
+  background: #ffffff;
+}
+
+.esl-subtitle-bar.esl-dragging {
+  user-select: none;
+  transition: none;
+}
+
+.esl-subtitle-bar.esl-dragging .esl-drag-handle {
+  cursor: grabbing;
 }

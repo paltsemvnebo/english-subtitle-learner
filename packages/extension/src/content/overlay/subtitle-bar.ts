@@ -11,20 +11,26 @@ export interface SubtitleBarOptions {
   onHoverChange?: (hovering: boolean) => void;
   onModeChange?: (mode: SubtitleDisplayMode) => void;
   onNavigateCue?: (direction: -1 | 1) => void;
+  onScaleChange?: (scale: number) => void;
+  onOffsetChange?: (offset: { x: number; y: number }) => void;
 }
 
 export class SubtitleBar {
   private bar: HTMLDivElement;
+  private dragHandle: HTMLDivElement;
   private contentEl: HTMLDivElement;
   private prevBtn: HTMLButtonElement;
   private nextBtn: HTMLButtonElement;
   private controls: HTMLDivElement;
   private pill: HTMLDivElement;
   private modeBtn: HTMLButtonElement;
+  private scaleLabel: HTMLSpanElement;
   private video: HTMLVideoElement | null = null;
   private currentEnCue: SubtitleCue | null = null;
   private currentRuText: string | null = null;
   private mode: SubtitleDisplayMode = 'dual';
+  private scale = 1;
+  private offset = { x: 0, y: 0 };
   private enabled = true;
   private hasSubtitles = false;
   private savedWords = new Set<string>();
@@ -33,6 +39,8 @@ export class SubtitleBar {
   private onHoverChange?: SubtitleBarOptions['onHoverChange'];
   private onModeChange?: SubtitleBarOptions['onModeChange'];
   private onNavigateCue?: SubtitleBarOptions['onNavigateCue'];
+  private onScaleChange?: SubtitleBarOptions['onScaleChange'];
+  private onOffsetChange?: SubtitleBarOptions['onOffsetChange'];
   private justSelectedPhrase = false;
   private hoverLeaveTimer: ReturnType<typeof setTimeout> | null = null;
   private boundHandleFullscreen: () => void;
@@ -43,6 +51,8 @@ export class SubtitleBar {
     this.onHoverChange = options.onHoverChange;
     this.onModeChange = options.onModeChange;
     this.onNavigateCue = options.onNavigateCue;
+    this.onScaleChange = options.onScaleChange;
+    this.onOffsetChange = options.onOffsetChange;
 
     this.bar = document.createElement('div');
     this.bar.className = 'esl-subtitle-bar hidden';
@@ -60,6 +70,11 @@ export class SubtitleBar {
         this.onHoverChange?.(false);
       }, 100);
     });
+
+    this.dragHandle = document.createElement('div');
+    this.dragHandle.className = 'esl-drag-handle';
+    this.dragHandle.title = 'Перетащите, чтобы подвинуть субтитры (двойной клик — сброс)';
+    this.setupDragging();
 
     this.prevBtn = document.createElement('button');
     this.prevBtn.type = 'button';
@@ -86,12 +101,48 @@ export class SubtitleBar {
       this.onNavigateCue?.(1);
     });
 
+    this.bar.appendChild(this.dragHandle);
     this.bar.appendChild(this.prevBtn);
     this.bar.appendChild(this.contentEl);
     this.bar.appendChild(this.nextBtn);
 
     this.controls = document.createElement('div');
     this.controls.className = 'esl-controls-top-right';
+
+    const scaleGroup = document.createElement('div');
+    scaleGroup.className = 'esl-scale-group';
+    scaleGroup.title = 'Размер окна субтитров (нажмите на % для сброса)';
+
+    const decBtn = document.createElement('button');
+    decBtn.type = 'button';
+    decBtn.className = 'esl-scale-btn';
+    decBtn.textContent = 'A−';
+    decBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.changeScale(-0.1);
+    });
+
+    this.scaleLabel = document.createElement('span');
+    this.scaleLabel.className = 'esl-scale-label';
+    this.scaleLabel.textContent = '100%';
+    this.scaleLabel.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setScale(1);
+      this.onScaleChange?.(1);
+    });
+
+    const incBtn = document.createElement('button');
+    incBtn.type = 'button';
+    incBtn.className = 'esl-scale-btn';
+    incBtn.textContent = 'A+';
+    incBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.changeScale(0.1);
+    });
+
+    scaleGroup.appendChild(decBtn);
+    scaleGroup.appendChild(this.scaleLabel);
+    scaleGroup.appendChild(incBtn);
 
     this.modeBtn = document.createElement('button');
     this.modeBtn.type = 'button';
@@ -115,6 +166,7 @@ export class SubtitleBar {
       this.setEnabled(!this.enabled);
     });
 
+    this.controls.appendChild(scaleGroup);
     this.controls.appendChild(this.modeBtn);
     this.controls.appendChild(this.pill);
 
@@ -136,6 +188,68 @@ export class SubtitleBar {
     this.mode = mode;
     this.modeBtn.textContent = mode === 'dual' ? 'EN+RU' : mode === 'en' ? 'EN' : 'RU';
     this.renderCurrent();
+  }
+
+  setScale(scale: number): void {
+    const clamped = Math.round(Math.min(1.6, Math.max(0.7, scale)) * 10) / 10;
+    this.scale = clamped;
+    this.bar.style.setProperty('--esl-scale', String(clamped));
+    this.scaleLabel.textContent = `${Math.round(clamped * 100)}%`;
+  }
+
+  private changeScale(delta: number): void {
+    this.setScale(this.scale + delta);
+    this.onScaleChange?.(this.scale);
+  }
+
+  setOffset(offset: { x: number; y: number }): void {
+    this.offset = { x: offset.x || 0, y: offset.y || 0 };
+    this.bar.style.setProperty('--esl-offset-x', `${this.offset.x}px`);
+    this.bar.style.setProperty('--esl-offset-y', `${this.offset.y}px`);
+  }
+
+  private setupDragging(): void {
+    let startX = 0;
+    let startY = 0;
+    let baseX = 0;
+    let baseY = 0;
+    let dragging = false;
+
+    this.dragHandle.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      this.setOffset({ x: 0, y: 0 });
+      this.onOffsetChange?.({ x: 0, y: 0 });
+    });
+
+    this.dragHandle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      baseX = this.offset.x;
+      baseY = this.offset.y;
+      this.bar.classList.add('esl-dragging');
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      const container = this.findPlayerContainer(this.video);
+      const maxH = container ? container.clientHeight - 100 : window.innerHeight - 100;
+      const maxW = container ? container.clientWidth * 0.35 : 300;
+      const nextX = Math.max(-maxW, Math.min(maxW, baseX + dx));
+      const nextY = Math.max(-maxH, Math.min(40, baseY + dy));
+      this.setOffset({ x: Math.round(nextX), y: Math.round(nextY) });
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!dragging) return;
+      dragging = false;
+      this.bar.classList.remove('esl-dragging');
+      this.onOffsetChange?.(this.offset);
+    });
   }
 
   getMode(): SubtitleDisplayMode {
