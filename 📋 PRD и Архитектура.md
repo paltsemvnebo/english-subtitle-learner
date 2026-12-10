@@ -4,6 +4,7 @@
 > - **Репозиторий:** https://github.com/paltsemvnebo/english-subtitle-learner
 > - **Telegram Mini App (GitHub Pages):** https://paltsemvnebo.github.io/english-subtitle-learner/
 > - **Telegram-бот:** `@lyazgin_esl_bot` (https://t.me/lyazgin_esl_bot)
+> - **Рынок и монетизация:** [[💰 Монетизация и Анализ рынка]] (оценка актуальности **82/100**)
 > - **Архитектурный принцип:** 100% Client-Side, Zero-Cost — все вычисления, хранение и синхронизация происходят на стороне пользователя без единого бэкенд-сервера.
 
 ## 🎯 Проблема
