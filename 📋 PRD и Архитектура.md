@@ -1,6 +1,6 @@
 # English Subtitle Extension — PRD и Архитектура
 
-> **Статус проекта (11.12.2026):** ✅ **v1.0 собран для Chrome Web Store! Mini App (`?v=7`) и Cloudflare D1 Sync (`esl-sync-worker`) работают.**
+> **Статус проекта (11.12.2026):** ✅ **v1.0.x готов к Chrome Web Store и Reels-продвижению!** Shadow DOM изоляция плеера, iOS Glass Popup (QR + OpenRouter `✨ Сленг`), и геймифицированный Mini App (4 режима, XP/уровни/сердечки/цель дня) задеплоены в `main`.
 > - **Руководство для ИИ-агентов:** [[AGENTS]]
 > - **Задачи и Backlog:** [[📋 Задачи]]
 > - **Репозиторий:** https://github.com/paltsemvnebo/english-subtitle-learner

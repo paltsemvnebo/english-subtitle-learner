@@ -44,10 +44,13 @@
 │   │       │   ├── detectors/             # YouTube, HDRezka, LordSerials, KinoGo, Seasonvar, Kinopoisk, Generic
 │   │       │   ├── parsers/index.ts       # WebVTT, SRT, ASS, JSON (incl. YouTube json3 & srv3 XML)
 │   │       │   └── overlay/
-│   │       │       ├── subtitle-bar.ts    # Dual EN+RU bar, floating ‹/› arrows, collapsible 'E' menu, move-mode
-│   │       │       ├── overlay.ts         # Word/phrase translation tooltip + SubtitleHighlighter
-│   │       │       └── styles.css         # Overlay & subtitle bar styles
-│   │       ├── popup/App.tsx              # 3 tabs (Словарь, Перевод, Настройки) + 6-digit sync card + collapsed Advanced
+│   │       │       ├── shadow-host.ts     # Custom-tag Shadow DOM isolator (<esl-*-host> + inline styles.css)
+│   │       │       ├── subtitle-bar.ts    # Shadow DOM dual EN+RU bar, floating ‹/› arrows, draggable 'E' menu, ResizeObserver auto-scale
+│   │       │       ├── overlay.ts         # Shadow DOM word/phrase tooltip + OpenRouter '✨ Сленг' + edge clamping
+│   │       │       └── styles.css         # Overlay & subtitle bar styles (baked via ?inline)
+│   │       ├── popup/
+│   │       │   ├── App.tsx            # iOS Glass 3 tabs + live site dashboard + onboarding + live preview + QR/1-click TG + OpenRouter
+│   │       │   └── components/        # GlassSelect.tsx (dark glass dropdown) + QrCodeSvg.tsx (offline QR)
 │   │       ├── options/App.tsx            # Minimal settings fallback page
 │   │       └── shared/
 │   │           ├── types/index.ts         # Core types & message union
@@ -58,11 +61,14 @@
 │   │   └── src/
 │   │       ├── main.tsx                   # tg.ready(), expand(), disableVerticalSwipes(), requestFullscreen()
 │   │       ├── App.tsx                    # 4 tabs: Учить (swipe stack), Словарь, Статистика, Настройки (reminders + sync)
-│   │       ├── components/GlassSelect.tsx # Custom dark glass dropdown (replaces native OS <select>)
-│   │       ├── srs/sm2.ts                 # Spaced repetition scheduler
-│   │       ├── storage/cloud.ts           # Telegram.WebApp.CloudStorage (3.5KB chunking) + stats + reminders
+│   │       ├── components/GlassSelect.tsx # Custom dark glass dropdown (.open lifts z-index: 95)
+│   │       ├── srs/
+│   │       │   ├── sm2.ts                 # Pace presets (fast/standard/long), same-day SRS guard, decomposed daily plan
+│   │       │   ├── exercises.ts           # 4 study modes: mix, cards, quiz (4 options), cloze (movie quote)
+│   │       │   └── gamification.ts        # XP, levels, combo multiplier, 5 hearts, 6 badges, +50 XP daily goal bonus
+│   │       ├── storage/cloud.ts           # Telegram.WebApp.CloudStorage (3.5KB chunking) + stats + study prefs + reminders
 │   │       ├── sync/                      # cloudflare.ts (6-digit + /reminders/subscribe) & gist.ts
-│   │       └── utils/tg.ts                # HapticFeedback & Telegram user ID helpers
+│   │       └── utils/tg.ts                # HapticFeedback, Telegram user ID, startapp/tgWebAppStartParam reader
 │   └── sync-worker/                       # Cloudflare Worker + D1 SQLite (100k writes/day, 5M reads/day free)
 │       ├── schema.sql                     # Tables: sync_buckets, reminders
 │       ├── wrangler.toml                  # D1 binding + hourly cron trigger ("0 * * * *")
@@ -100,15 +106,18 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
    - Never merge them back into `MAIN` world.
 2. **Bulk Script Playlist Filter:**
    - Sites like LordSerials embed 80–115 episode subtitle URLs in inline `<script>` tags. `scanInlineScriptsForSubtitles()` intentionally skips any script with `> 4` subtitle URLs and waits for the active episode's network request.
-3. **Subtitles UI & Interaction:**
+3. **Shadow DOM UI Isolation & Subtitles UX (Never Break):**
+   - All in-player UI (`esl-subtitle-host`, `esl-controls-host`, `esl-overlay-host`) renders inside **custom-tag open Shadow DOM** (`createShadowWidget` in `shadow-host.ts`) with `styles.css?inline`. Never put `!important` on `:host { all: initial; }` — inner shadow `:host !important` overrides outer inline `host.style.setProperty(..., 'important')` (`position`, `bottom`, `right`, `z-index`) and collapses widgets to static flow.
    - Keep apostrophes inside English contractions (`I'm`, `don't`, `it's`) as single `.esl-subtitle-word` spans.
-   - Dragging across words in `SubtitleBar` snaps the selection range to full `.esl-subtitle-word` boundaries.
-   - Prev/Next arrows (`‹` / `›`) float **outside** `.esl-subtitle-bar` via `position: absolute` so the dark box never resizes on pause, with a `::before` hover bridge + `100ms` leave debounce.
-   - The drag-to-move mode (`✥`) is hidden on normal pause and only toggled from the collapsible top-right `E` menu.
+   - Dragging across words in `SubtitleBar` snaps selection via `(barShadow as any).getSelection?.() || window.getSelection()` to full `.esl-subtitle-word` boundaries.
+   - Prev/Next arrows (`‹` / `›`) float **outside** `#esl-subtitle-bar`, with a `::before` hover bridge + `100ms` leave debounce; `ResizeObserver` scales bar & arrows (`0.68x`–`1.0x`) for small vs fullscreen players.
+   - The `E` launcher circle itself is draggable within player bounds (`controlsOffset`), auto-flips drawer direction (`drawer-right`) on the left side, and resets on double-click; subtitle drag-to-move mode (`✥`) stays inside the `E` drawer.
    - Native captions (`.ytp-caption-window-container`, `.vjs-text-track-display`, etc.) are hidden via `opacity: 0` (not `display: none`) so DOM caption observers still read live text.
-4. **Telegram Mini App WebView:**
-   - Use `<GlassSelect>` instead of native `<select>` (macOS/iOS native selects look dated).
+   - `detectTrackLanguage()` & `getRussianCueAt()` explicitly filter out Ukrainian/Belarusian/Kazakh cyrillic (`[іїєґІЇЄҐ]`, `[ўЎ]`, `[әғқңөұүһ]`) so mislabeled non-Russian player tracks fall back cleanly to Google Translate.
+4. **Popup & Telegram Mini App WebView:**
+   - Use `<GlassSelect>` instead of native `<select>` everywhere; `.glass-select.open` must lift `z-index: 95` while closed `.glass-select` stays at `z-index: 2` so menus open above sibling controls.
    - Keep `touch-action: none` on `.swipe-card` + `disableVerticalSwipes()` + `requestFullscreen()` so swiping cards never collapses the Mini App.
+   - Mini App learning rules: never show technical jargon like "SRS" in user-facing Russian copy; keep the **same-day SRS advance guard** in `reviewWord()` so round-robin daily-goal drill rounds don't over-advance intervals in a single day.
    - Telegram WebView caches Mini App HTML aggressively: after updating `packages/miniapp`, bump `?v=N` via Bot API `setChatMenuButton` if immediate cache refresh is needed.
    - **No TTS speaker buttons:** removed intentionally because free TTS endpoints either required Referer workarounds or spelled short words letter-by-letter.
 5. **Sync Quota Protection:**
@@ -118,21 +127,28 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
 
 ## 6. Current Status & Backlog
 
-### Completed (v1.0 Ready)
-- Chrome Extension v1.0.0 built & zipped (`english-subtitle-learner-v1.0.0.zip`), tested on YouTube and streaming sites.
-- Dual subtitles (`EN+RU` / `EN` / `RU`), hover-pause, click-pause, phrase drag-selection, paused `←`/`→` frame+cue navigation, collapsible `E` corner menu, scale & move mode, clean media title extraction.
-- Telegram Mini App v1.0 deployed to GitHub Pages (`iOS Glass` 4-tab UI, swipe stack with stamps & `HapticFeedback`, 7-day activity chart, series/status filters, 6-digit code onboarding & daily reminder settings).
-- Cloudflare Worker + D1 (`esl-sync-worker.paltsemvnebo.workers.dev`) deployed for 6-digit sync.
+### Completed (v1.0.x Ready for Beta & Reels)
+- **Chrome Extension (`english-subtitle-learner-v1.0.0.zip`):**
+  - Full **Shadow DOM CSS isolation** (`<esl-subtitle-host>`, `<esl-controls-host>`, `<esl-overlay-host>`) + `ResizeObserver` responsive scaling across mini-players and fullscreen (tested on YouTube, LordSerials, LordFilm).
+  - Dual subtitles (`EN+RU` / `EN` / `RU`), hover-pause, click-pause, phrase drag-selection, paused `←`/`→` frame+cue navigation, draggable collapsible `E` corner menu (`controlsOffset`), scale & move mode, clean media title extraction, Ukrainian/Cyrillic track disambiguation.
+  - **iOS Glass Popup redesign:** `<GlassSelect>`, live tab dashboard, first-run onboarding checklist + YouTube demo button, live subtitle preview, **1-click Telegram deep-link (`?startapp=CODE`) + offline SVG QR code**.
+  - **OpenRouter BYOK Smart Translation (`✨ Сленг`):** user-provided free API key for contextual slang/idiom explanations in both video tooltip and Popup translator (while keeping Google Translate free & instant by default).
+- **Telegram Mini App (`@lyazgin_esl_bot` on GitHub Pages):**
+  - `iOS Glass` 4-tab UI, `startapp` / `tgWebAppStartParam` auto-connect, customizable study rules (3 pace presets, daily goal `10/15/25/40/custom/unlimited`, mastery threshold `3-7`, reverse cards), decomposed Daily Goal with round-robin drill refill + same-day SRS guard, 4 exercise modes (`Микс`, `Карточки`, `Тест`, `Цитата`), session error re-queue, 5 hearts with heal mode, XP/Levels/Combo/6 Badges, `+50 XP` daily bonus, Free Practice, 7-day activity chart, series/status filters, and daily reminder settings.
+- **Cloudflare Worker + D1 (`esl-sync-worker.paltsemvnebo.workers.dev`):** deployed for 6-digit sync.
 
 ### Immediate Next Steps (Pending User Action / Next Sprint)
-1. **Deploy D1 `reminders` schema & `BOT_TOKEN` secret** (run once in `packages/sync-worker`):
+1. **Configure `@BotFather` Main Mini App** on `@lyazgin_esl_bot` (`/mybots` → `Bot Settings` → `Configure Mini App`) so `t.me/lyazgin_esl_bot?startapp=XXXXXX` deep-links & QR codes launch directly into the Mini App (also bump `?v=8` on `setChatMenuButton` if needed).
+2. **Deploy D1 `reminders` schema & `BOT_TOKEN` secret** (run once in `packages/sync-worker`):
    - `npx wrangler d1 execute esl-sync-db --remote --file=schema.sql -y`
    - `npx wrangler secret put BOT_TOKEN` + `npx wrangler deploy`
-2. **Chrome Web Store Submission (Blocked on user's $5 Google Developer payment profile / India->new profile switch):**
+3. **Chrome Web Store Submission (Blocked on user's $5 Google Developer payment profile / India->new profile switch):**
    - Upload `packages/extension/english-subtitle-learner-v1.0.0.zip`
    - Set Privacy Policy URL: `https://paltsemvnebo.github.io/english-subtitle-learner/privacy.html`
-   - Prepare 1280×800 promotional screenshots (YouTube dual subtitles + translation tooltip + Telegram Mini App).
-3. **v1.1 Backlog (After Friend Beta & CWS Launch):**
-   - OpenRouter AI mode (user-provided free API key for slang/idiom explanations & mnemonics).
+   - Prepare 1280×800 promotional screenshots (YouTube/movie dual subtitles + `✨ Сленг` tooltip + iOS Glass Popup + Telegram Mini App).
+4. **Top 5–7 Streaming Sites QA & PR / Reels Launch:**
+   - Smoke-test on 5+ popular streaming sites (HDRezka, KinoGo, LordFilm, Seasonvar, Zetflix) to catch any new balancer iframe edge cases.
+5. **v1.1+ Backlog (After CWS Launch & Reels Traffic):**
+   - Viral quote-card image export/sharing for Stories/Telegram.
    - Paid/Pro features: Anki `.tsv` / JSON export, curated series phrase packs via Telegram Stars / `@Tribute`.
    - Monetization hooks inside `@lyazgin_esl_bot` (affiliate recommendations, sponsor slot on session-complete screen).
