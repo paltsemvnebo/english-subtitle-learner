@@ -34,6 +34,7 @@ export class SubtitleBar {
   private onModeChange?: SubtitleBarOptions['onModeChange'];
   private onNavigateCue?: SubtitleBarOptions['onNavigateCue'];
   private justSelectedPhrase = false;
+  private hoverLeaveTimer: ReturnType<typeof setTimeout> | null = null;
   private boundHandleFullscreen: () => void;
 
   constructor(options: SubtitleBarOptions) {
@@ -46,13 +47,25 @@ export class SubtitleBar {
     this.bar = document.createElement('div');
     this.bar.className = 'esl-subtitle-bar hidden';
     this.bar.addEventListener('mouseup', (e) => this.handleMouseUp(e));
-    this.bar.addEventListener('mouseenter', () => this.onHoverChange?.(true));
-    this.bar.addEventListener('mouseleave', () => this.onHoverChange?.(false));
+    this.bar.addEventListener('mouseenter', () => {
+      if (this.hoverLeaveTimer) {
+        clearTimeout(this.hoverLeaveTimer);
+        this.hoverLeaveTimer = null;
+      }
+      this.onHoverChange?.(true);
+    });
+    this.bar.addEventListener('mouseleave', () => {
+      this.hoverLeaveTimer = setTimeout(() => {
+        this.hoverLeaveTimer = null;
+        this.onHoverChange?.(false);
+      }, 100);
+    });
 
     this.prevBtn = document.createElement('button');
     this.prevBtn.type = 'button';
     this.prevBtn.className = 'esl-nav-btn esl-nav-btn--prev';
-    this.prevBtn.textContent = '‹';
+    this.prevBtn.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>';
     this.prevBtn.title = 'Предыдущий субтитр (←)';
     this.prevBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -65,7 +78,8 @@ export class SubtitleBar {
     this.nextBtn = document.createElement('button');
     this.nextBtn.type = 'button';
     this.nextBtn.className = 'esl-nav-btn esl-nav-btn--next';
-    this.nextBtn.textContent = '›';
+    this.nextBtn.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
     this.nextBtn.title = 'Следующий субтитр (→)';
     this.nextBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -330,6 +344,10 @@ export class SubtitleBar {
   }
 
   destroy(): void {
+    if (this.hoverLeaveTimer) {
+      clearTimeout(this.hoverLeaveTimer);
+      this.hoverLeaveTimer = null;
+    }
     document.removeEventListener('fullscreenchange', this.boundHandleFullscreen);
     this.bar.remove();
     this.controls.remove();

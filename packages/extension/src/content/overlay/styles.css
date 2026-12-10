@@ -283,7 +283,7 @@
   bottom: 58px;
   transform: translateX(-50%);
   z-index: 2147483645;
-  max-width: min(86%, 820px);
+  max-width: min(calc(100% - 112px), 820px);
   padding: 8px 16px;
   border-radius: 8px;
   background: rgba(15, 23, 42, 0.82);
@@ -403,42 +403,78 @@
   color: #ffffff;
 }
 
-/* On-screen cue navigation buttons (visible only when video is paused) */
-.esl-subtitle-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
+/* Floating cue navigation buttons outside subtitle box (visible only when paused) */
 .esl-subtitle-content {
-  flex: 1;
-  min-width: 0;
+  width: 100%;
 }
 
 .esl-nav-btn {
-  display: none;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%) scale(0.92);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   border-radius: 50%;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  background: rgba(30, 41, 59, 0.85);
-  color: #e2e8f0;
-  font-size: 18px;
-  line-height: 1;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: rgba(248, 250, 252, 0.88);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
   cursor: pointer;
   user-select: none;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.esl-nav-btn svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.esl-nav-btn--prev {
+  right: calc(100% + 12px);
+}
+
+.esl-nav-btn--next {
+  left: calc(100% + 12px);
+}
+
+/* Invisible hover bridge across the 12px gap so moving from box to arrow stays paused */
+.esl-subtitle-bar.esl-paused .esl-nav-btn::before {
+  content: '';
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  width: 16px;
+}
+
+.esl-subtitle-bar.esl-paused .esl-nav-btn--prev::before {
+  left: 100%;
+}
+
+.esl-subtitle-bar.esl-paused .esl-nav-btn--next::before {
+  right: 100%;
 }
 
 .esl-subtitle-bar.esl-paused .esl-nav-btn {
-  display: inline-flex;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(-50%) scale(1);
 }
 
 .esl-nav-btn:hover {
   background: rgba(14, 165, 233, 0.85);
-  border-color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.8);
   color: #ffffff;
+}
+
+.esl-nav-btn:active {
+  transform: translateY(-50%) scale(0.95);
 }
