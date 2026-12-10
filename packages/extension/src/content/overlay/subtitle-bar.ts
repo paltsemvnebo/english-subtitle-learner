@@ -201,11 +201,40 @@ export class SubtitleBar {
     const range = sel.getRangeAt(0);
     if (!this.bar.contains(range.commonAncestorContainer)) return;
 
-    const phrase = sel.toString().replace(/\s+/g, ' ').trim();
-    if (!phrase || phrase.length < 2) return;
+    const enContainer = this.bar.querySelector('.esl-subtitle-line--en') || this.bar;
+    const wordEls = Array.from(enContainer.querySelectorAll('.esl-subtitle-word'));
 
-    // Only treat as phrase selection if it spans multiple words or explicit drag
-    if (!/\s/.test(phrase) && phrase.length < 2) return;
+    // Snap selection to full word boundaries for any word touched by the drag range
+    const touchedWords = wordEls.filter((el) => {
+      if (!range.intersectsNode(el)) return false;
+      // Exclude edge-touch at offset 0 of endContainer or end of startContainer
+      if (el.contains(range.endContainer) && range.endOffset === 0 && !el.contains(range.startContainer)) {
+        return false;
+      }
+      const len = el.textContent?.length || 0;
+      if (el.contains(range.startContainer) && range.startOffset >= len && !el.contains(range.endContainer)) {
+        return false;
+      }
+      return true;
+    });
+
+    let phrase = '';
+    let rect = range.getBoundingClientRect();
+
+    if (touchedWords.length > 0) {
+      const expanded = document.createRange();
+      expanded.setStartBefore(touchedWords[0]);
+      expanded.setEndAfter(touchedWords[touchedWords.length - 1]);
+      phrase = expanded.toString().replace(/\s+/g, ' ').trim();
+      rect = expanded.getBoundingClientRect();
+      sel.removeAllRanges();
+      sel.addRange(expanded);
+    } else {
+      phrase = sel.toString().replace(/\s+/g, ' ').trim();
+    }
+
+    if (!phrase || phrase.length < 2) return;
+    if (touchedWords.length <= 1 && !/\s/.test(phrase)) return;
 
     e.stopPropagation();
     this.justSelectedPhrase = true;
@@ -213,7 +242,6 @@ export class SubtitleBar {
       this.justSelectedPhrase = false;
     }, 120);
 
-    const rect = range.getBoundingClientRect();
     this.onPhraseSelect(phrase, this.currentEnCue, rect);
   }
 
