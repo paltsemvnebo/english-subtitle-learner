@@ -53,6 +53,9 @@ export class SubtitleBar {
   private justSelectedPhrase = false;
   private hoverLeaveTimer: ReturnType<typeof setTimeout> | null = null;
   private boundHandleFullscreen: () => void;
+  private resizeObserver: ResizeObserver | null = null;
+  private observedTarget: HTMLElement | null = null;
+  private autoScale = 1;
 
   constructor(options: SubtitleBarOptions) {
     this.onWordClick = options.onWordClick;
@@ -65,6 +68,7 @@ export class SubtitleBar {
     this.onControlsOffsetChange = options.onControlsOffsetChange;
 
     this.bar = document.createElement('div');
+    this.bar.id = 'esl-subtitle-bar';
     this.bar.className = 'esl-subtitle-bar hidden';
     this.bar.addEventListener('mouseup', (e) => this.handleMouseUp(e));
     this.bar.addEventListener('mouseenter', () => {
@@ -113,6 +117,7 @@ export class SubtitleBar {
     this.bar.appendChild(this.nextBtn);
 
     this.controls = document.createElement('div');
+    this.controls.id = 'esl-controls-top-right';
     this.controls.className = 'esl-controls-top-right';
     this.controls.addEventListener('mouseenter', () => this.clearCollapseTimer());
     this.controls.addEventListener('mouseleave', () => this.scheduleCollapse());
@@ -239,8 +244,33 @@ export class SubtitleBar {
   setScale(scale: number): void {
     const clamped = Math.round(Math.min(1.6, Math.max(0.7, scale)) * 10) / 10;
     this.scale = clamped;
-    this.bar.style.setProperty('--esl-scale', String(clamped));
+    this.applyEffectiveScale();
     this.scaleLabel.textContent = `${Math.round(clamped * 100)}%`;
+  }
+
+  private applyEffectiveScale(): void {
+    const effective = Math.round(this.scale * this.autoScale * 100) / 100;
+    const navScale = Math.round(Math.min(1, Math.max(0.78, this.autoScale)) * 100) / 100;
+    this.bar.style.setProperty('--esl-scale', String(effective));
+    this.bar.style.setProperty('--esl-auto-scale', String(this.autoScale));
+    this.bar.style.setProperty('--esl-nav-scale', String(navScale));
+  }
+
+  private updateResponsiveLayout(): void {
+    const { width } = this.getPlayerBounds();
+    this.autoScale = width > 0 ? Math.round(Math.min(1, Math.max(0.68, width / 1080)) * 100) / 100 : 1;
+    this.applyEffectiveScale();
+    this.setControlsOffset(this.controlsOffset);
+  }
+
+  private observeContainer(target: HTMLElement | null): void {
+    if (!target || this.observedTarget === target || typeof ResizeObserver === 'undefined') return;
+    this.resizeObserver?.disconnect();
+    this.observedTarget = target;
+    this.resizeObserver = new ResizeObserver(() => {
+      this.updateResponsiveLayout();
+    });
+    this.resizeObserver.observe(target);
   }
 
   private changeScale(delta: number): void {
@@ -619,7 +649,8 @@ export class SubtitleBar {
       if (this.controls.parentElement !== fsEl) fsEl.appendChild(this.controls);
       this.bar.style.position = 'fixed';
       this.controls.style.position = 'fixed';
-      this.setControlsOffset(this.controlsOffset);
+      this.observeContainer(fsEl);
+      this.updateResponsiveLayout();
       return;
     }
 
@@ -633,7 +664,8 @@ export class SubtitleBar {
       if (this.controls.parentElement !== container) container.appendChild(this.controls);
       this.bar.style.position = 'absolute';
       this.controls.style.position = 'absolute';
-      this.setControlsOffset(this.controlsOffset);
+      this.observeContainer(container);
+      this.updateResponsiveLayout();
       return;
     }
 
@@ -642,12 +674,16 @@ export class SubtitleBar {
       if (this.controls.parentElement !== document.body) document.body.appendChild(this.controls);
       this.bar.style.position = 'fixed';
       this.controls.style.position = 'fixed';
-      this.setControlsOffset(this.controlsOffset);
+      this.observeContainer(document.body);
+      this.updateResponsiveLayout();
     }
   }
 
   destroy(): void {
     this.clearCollapseTimer();
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.observedTarget = null;
     if (this.hoverLeaveTimer) {
       clearTimeout(this.hoverLeaveTimer);
       this.hoverLeaveTimer = null;
