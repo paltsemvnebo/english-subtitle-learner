@@ -53,6 +53,7 @@ export const DEFAULT_STUDY_PREFS: StudyPreferences = {
   masteryTarget: 4,
   defaultMode: 'mix',
   reverseCards: false,
+  goalChosen: false,
 };
 
 export async function loadWordsFromStorage(): Promise<SavedWord[]> {
@@ -121,6 +122,7 @@ export async function loadStudyStats(): Promise<StudyStats> {
     bestCombo: 0,
     perfectSessions: 0,
     badges: [],
+    dailyGoalBonusDate: '',
   };
   try {
     const raw = await cloudGet(STATS_KEY);
@@ -147,6 +149,7 @@ export interface StudyReviewMeta {
   xpEarned?: number;
   combo?: number;
   bonusPerfectSession?: boolean;
+  dailyGoalBonusAwarded?: boolean;
   newBadges?: string[];
 }
 
@@ -179,6 +182,7 @@ export async function recordStudyReview(
     bestCombo: Math.max(prev.bestCombo || 0, meta.combo || 0),
     perfectSessions: (prev.perfectSessions || 0) + (meta.bonusPerfectSession ? 1 : 0),
     badges: mergedBadges,
+    dailyGoalBonusDate: meta.dailyGoalBonusAwarded ? today : prev.dailyGoalBonusDate || '',
   };
   await cloudSet(STATS_KEY, JSON.stringify(next));
   return next;

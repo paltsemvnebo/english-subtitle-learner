@@ -50,6 +50,7 @@ export interface StudyStats {
   bestCombo?: number;
   perfectSessions?: number;
   badges?: string[];
+  dailyGoalBonusDate?: string;
 }
 
 export type PacePreset = 'fast' | 'standard' | 'long';
@@ -61,6 +62,7 @@ export interface StudyPreferences {
   masteryTarget: number; // successful recalls required for "mastered"
   defaultMode: StudyMode;
   reverseCards: boolean;
+  goalChosen?: boolean;
 }
 
 export interface ReminderSettings {

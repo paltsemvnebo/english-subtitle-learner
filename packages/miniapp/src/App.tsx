@@ -23,16 +23,18 @@ import {
 } from './storage/cloud';
 import {
   PACE_META,
-  buildSessionQueue,
+  buildDecomposedSessionPlan,
   getDueWords,
   getNextIntervalLabel,
   isWordMastered,
   reviewWord,
   type SessionPracticeKind,
+  type SessionQueueItem,
 } from './srs/sm2';
 import { createExercise, type QuizOption, type ResolvedExerciseKind } from './srs/exercises';
 import {
   BADGES,
+  DAILY_GOAL_BONUS_XP,
   HEAL_STREAK_STEP,
   MAX_HEARTS,
   computeAnswerXp,
@@ -104,7 +106,11 @@ export function App() {
   // Study arena & gamification session state
   const [studyMode, setStudyMode] = useState<StudyMode>('mix');
   const [practiceKind, setPracticeKind] = useState<SessionPracticeKind>('daily');
-  const [sessionQueue, setSessionQueue] = useState<string[]>([]);
+  const [sessionQueue, setSessionQueue] = useState<SessionQueueItem[]>([]);
+  const [sessionPlanMeta, setSessionPlanMeta] = useState<{ srsDueCount: number; practiceDrillCount: number }>({
+    srsDueCount: 0,
+    practiceDrillCount: 0,
+  });
   const [sessionTotalCount, setSessionTotalCount] = useState(0);
   const [sessionDoneCount, setSessionDoneCount] = useState(0);
   const [attemptTick, setAttemptTick] = useState(0);
@@ -117,6 +123,8 @@ export function App() {
   const [sessionXp, setSessionXp] = useState(0);
   const [xpBurstText, setXpBurstText] = useState('');
   const [freshBadges, setFreshBadges] = useState<string[]>([]);
+  const [showGoalPicker, setShowGoalPicker] = useState(false);
+  const [customGoalInput, setCustomGoalInput] = useState('15');
 
   const startXRef = useRef<number | null>(null);
   const burstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -140,12 +148,15 @@ export function App() {
       activeSource === 'all'
         ? allWords
         : allWords.filter((w) => getSourceName(w) === activeSource);
-    const queueWords = buildSessionQueue(scoped, activePrefs, activeReviewedToday, kind);
-    const ids = queueWords.map((w) => w.id);
+    const plan = buildDecomposedSessionPlan(scoped, activePrefs, activeReviewedToday, kind);
 
     setPracticeKind(kind);
-    setSessionQueue(ids);
-    setSessionTotalCount(ids.length);
+    setSessionQueue(plan.items);
+    setSessionPlanMeta({
+      srsDueCount: plan.srsDueCount,
+      practiceDrillCount: plan.practiceDrillCount,
+    });
+    setSessionTotalCount(plan.items.length);
     setSessionDoneCount(0);
     setRevealed(false);
     setDragX(0);
@@ -177,6 +188,7 @@ export function App() {
       setReminder(loadedRem);
       setPrefs(loadedPrefs);
       setStudyMode(loadedPrefs.defaultMode);
+      if (loadedPrefs.dailyGoal > 0) setCustomGoalInput(String(loadedPrefs.dailyGoal));
 
       startSession('daily', loadedWords, loadedPrefs, loadedStats.reviewedToday, 'all');
 
@@ -211,8 +223,9 @@ export function App() {
     return map;
   }, [words]);
 
-  const currentCard = sessionQueue.length > 0 ? wordsById.get(sessionQueue[0]) || null : null;
-  const nextCard = sessionQueue.length > 1 ? wordsById.get(sessionQueue[1]) || null : null;
+  const currentItem = sessionQueue[0] || null;
+  const currentCard = currentItem ? wordsById.get(currentItem.wordId) || null : null;
+  const nextCard = sessionQueue[1] ? wordsById.get(sessionQueue[1].wordId) || null : null;
 
   const currentExercise = useMemo(() => {
     if (!currentCard) return null;
@@ -382,7 +395,7 @@ export function App() {
   }
 
   async function handleRate(rating: 'again' | 'good', kindUsed: ResolvedExerciseKind = 'cards') {
-    if (!currentCard) return;
+    if (!currentCard || !currentItem) return;
     if (rating === 'good') hapticSuccess();
     else hapticWarning();
 
@@ -400,6 +413,11 @@ export function App() {
     let nextCombo = combo;
     let nextHearts = hearts;
     let sessionCompleted = false;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const dailyGoalBonusAwarded =
+      prefs.dailyGoal > 0 &&
+      stats.dailyGoalBonusDate !== todayStr &&
+      stats.reviewedToday + 1 >= prefs.dailyGoal;
 
     if (rating === 'good') {
       nextCombo = combo + 1;
@@ -420,13 +438,18 @@ export function App() {
       if (sessionCompleted && !unlimitedHearts && practiceKind !== 'heal') {
         xpGain += nextHearts * 5;
       }
+      if (dailyGoalBonusAwarded) {
+        xpGain += DAILY_GOAL_BONUS_XP;
+      }
 
       setSessionDoneCount((c) => c + 1);
       setSessionQueue(restQueue);
       setSessionXp((x) => x + xpGain);
 
       const mult = getComboMultiplier(nextCombo);
-      if (practiceKind === 'heal' && sessionCompleted) {
+      if (dailyGoalBonusAwarded) {
+        showBurst(`🎯 Цель дня закрыта! +${DAILY_GOAL_BONUS_XP} XP!`);
+      } else if (practiceKind === 'heal' && sessionCompleted) {
         showBurst('❤️ Сердечки восстановлены!');
       } else if (mult > 1) {
         showBurst(`+${xpGain} XP · Комбо x${mult} 🔥`);
@@ -437,7 +460,7 @@ export function App() {
       // Mistake: re-insert card 2 steps later in the active session
       const insertAt = Math.min(restQueue.length, 2);
       const nextQueue = [...restQueue];
-      nextQueue.splice(insertAt, 0, currentCard.id);
+      nextQueue.splice(insertAt, 0, { ...currentItem, key: `${currentItem.key}-r${attemptTick}` });
       setSessionQueue(nextQueue);
       nextCombo = 0;
       setCombo(0);
@@ -445,7 +468,13 @@ export function App() {
         nextHearts = Math.max(0, hearts - 1);
         setHearts(nextHearts);
       }
-      showBurst('Вернём через пару карточек ↺');
+      if (dailyGoalBonusAwarded) {
+        xpGain += DAILY_GOAL_BONUS_XP;
+        setSessionXp((x) => x + DAILY_GOAL_BONUS_XP);
+        showBurst(`🎯 Цель дня закрыта! +${DAILY_GOAL_BONUS_XP} XP`);
+      } else {
+        showBurst('Вернём через пару карточек ↺');
+      }
     }
 
     await saveWordsToStorage(nextWords);
@@ -455,6 +484,7 @@ export function App() {
       ...stats,
       totalReviewed: (stats.totalReviewed || 0) + 1,
       bestCombo: Math.max(stats.bestCombo || 0, nextCombo),
+      dailyGoalBonusDate: dailyGoalBonusAwarded ? todayStr : stats.dailyGoalBonusDate,
     };
     const unlockedNow = evaluateNewBadges({
       words: nextWords,
@@ -472,6 +502,7 @@ export function App() {
       xpEarned: xpGain,
       combo: nextCombo,
       bonusPerfectSession: sessionCompleted && !unlimitedHearts && nextHearts >= MAX_HEARTS && practiceKind !== 'heal',
+      dailyGoalBonusAwarded,
       newBadges: unlockedNow,
     });
     setStats(nextStats);
@@ -536,7 +567,7 @@ export function App() {
     hapticTap();
     const next = words.filter((w) => w.id !== id);
     setWords(next);
-    setSessionQueue((q) => q.filter((item) => item !== id));
+    setSessionQueue((q) => q.filter((item) => item.wordId !== id));
     await saveWordsToStorage(next);
   }
 
@@ -610,6 +641,117 @@ export function App() {
                   <span className="xp-pill">+{sessionXp} XP</span>
                 </div>
               </div>
+
+              {/* Decomposed Daily Goal Bar */}
+              <button
+                type="button"
+                className={`daily-goal-card ${prefs.dailyGoal > 0 && stats.reviewedToday >= prefs.dailyGoal ? 'done' : ''}`}
+                onClick={() => {
+                  hapticTap();
+                  setShowGoalPicker((v) => !v);
+                }}
+              >
+                <div className="daily-goal-top">
+                  <span>
+                    🎯 Цель дня:{' '}
+                    {prefs.dailyGoal > 0
+                      ? `${stats.reviewedToday} / ${prefs.dailyGoal} повторов`
+                      : `${stats.reviewedToday} (без лимита)`}
+                  </span>
+                  <span style={{ fontSize: 11, color: 'var(--accent)' }}>
+                    {showGoalPicker ? 'Скрыть ▴' : 'Изменить ▾'}
+                  </span>
+                </div>
+                {prefs.dailyGoal > 0 && (
+                  <div className="progress-track">
+                    <div className="progress-fill" style={{ width: `${dailyGoalPct}%` }} />
+                  </div>
+                )}
+                <div className="daily-goal-sub">
+                  <span>
+                    {practiceKind === 'daily'
+                      ? `📌 По плану SRS: ${sessionPlanMeta.srsDueCount} · 🔁 Добор кругами: ${sessionPlanMeta.practiceDrillCount}`
+                      : `Режим: ${practiceKind === 'hard' ? 'Сложные' : practiceKind === 'random' ? 'Случайные' : practiceKind === 'heal' ? 'Укрепление' : 'Доп. по плану'}`}
+                  </span>
+                  {prefs.dailyGoal > 0 && stats.reviewedToday >= prefs.dailyGoal && (
+                    <span style={{ color: '#4ade80', fontWeight: 700 }}>✓ Выполнено</span>
+                  )}
+                </div>
+              </button>
+
+              {(showGoalPicker || (!prefs.goalChosen && words.length > 0)) && (
+                <div className="glass-panel" style={{ width: '100%', padding: 14 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: 14, fontWeight: 800 }}>Выбери дневную цель</span>
+                    <span style={{ fontSize: 11, color: '#4ade80', fontWeight: 700 }}>
+                      +{DAILY_GOAL_BONUS_XP} XP за закрытие
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--hint)', lineHeight: 1.4 }}>
+                    Если слов в словаре пока меньше цели — добьём повторения кругами в разных режимах!
+                  </div>
+                  <div className="goal-presets-grid">
+                    {(
+                      [
+                        { val: 10, title: '🌱 Лайт · 10', sub: '2 мин в день' },
+                        { val: 15, title: '⚡ Оптима · 15', sub: 'Золотая середина' },
+                        { val: 25, title: '🔥 Профи · 25', sub: 'Уверенный рост' },
+                        { val: 40, title: '🚀 Хардкор · 40', sub: 'Максимум практики' },
+                      ] as const
+                    ).map((g) => (
+                      <button
+                        key={g.val}
+                        type="button"
+                        className={`goal-preset-btn ${prefs.dailyGoal === g.val ? 'active' : ''}`}
+                        onClick={() => {
+                          setCustomGoalInput(String(g.val));
+                          updatePrefs({ dailyGoal: g.val, goalChosen: true });
+                          setShowGoalPicker(false);
+                        }}
+                      >
+                        <span style={{ fontSize: 13, fontWeight: 700 }}>{g.title}</span>
+                        <span style={{ fontSize: 11, color: 'var(--hint)' }}>{g.sub}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input
+                      type="number"
+                      min={5}
+                      max={200}
+                      className="input"
+                      style={{ flex: 1, padding: '8px 10px', fontSize: 13 }}
+                      placeholder="Своё число"
+                      value={customGoalInput}
+                      onChange={(e) => setCustomGoalInput(e.target.value.replace(/\D/g, ''))}
+                    />
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ width: 'auto', padding: '8px 12px', fontSize: 12 }}
+                      onClick={() => {
+                        const parsed = Math.min(200, Math.max(5, Number(customGoalInput) || 15));
+                        setCustomGoalInput(String(parsed));
+                        updatePrefs({ dailyGoal: parsed, goalChosen: true });
+                        setShowGoalPicker(false);
+                      }}
+                    >
+                      Ок
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ width: 'auto', padding: '8px 10px', fontSize: 12, background: 'rgba(255,255,255,0.08)', boxShadow: 'none' }}
+                      onClick={() => {
+                        updatePrefs({ dailyGoal: 0, goalChosen: true });
+                        setShowGoalPicker(false);
+                      }}
+                    >
+                      Без лимита
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Exercise Mode Switcher */}
               <div className="mode-bar">
@@ -769,13 +911,18 @@ export function App() {
 
                     <div>
                       <div className="mastery-row">
-                        <div className="mastery-dots" title="Прогресс до статуса «Выучено»">
-                          {Array.from({ length: prefs.masteryTarget }, (_, idx) => (
-                            <span
-                              key={idx}
-                              className={`mastery-dot ${idx < (currentCard.srsData?.reps || 0) ? 'filled' : ''}`}
-                            />
-                          ))}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <div className="mastery-dots" title="Прогресс до статуса «Выучено»">
+                            {Array.from({ length: prefs.masteryTarget }, (_, idx) => (
+                              <span
+                                key={idx}
+                                className={`mastery-dot ${idx < (currentCard.srsData?.reps || 0) ? 'filled' : ''}`}
+                              />
+                            ))}
+                          </div>
+                          <span className={`phase-pill ${currentItem?.phase === 'drill' ? 'drill' : ''}`}>
+                            {currentItem?.phase === 'drill' ? '🔁 Закрепление' : '📌 По плану'}
+                          </span>
                         </div>
                         <span className="interval-badge">
                           След.: {getNextIntervalLabel(currentCard, prefs)}
@@ -827,13 +974,18 @@ export function App() {
               <div className="exercise-card">
                 <div>
                   <div className="mastery-row">
-                    <div className="mastery-dots">
-                      {Array.from({ length: prefs.masteryTarget }, (_, idx) => (
-                        <span
-                          key={idx}
-                          className={`mastery-dot ${idx < (currentCard.srsData?.reps || 0) ? 'filled' : ''}`}
-                        />
-                      ))}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div className="mastery-dots">
+                        {Array.from({ length: prefs.masteryTarget }, (_, idx) => (
+                          <span
+                            key={idx}
+                            className={`mastery-dot ${idx < (currentCard.srsData?.reps || 0) ? 'filled' : ''}`}
+                          />
+                        ))}
+                      </div>
+                      <span className={`phase-pill ${currentItem?.phase === 'drill' ? 'drill' : ''}`}>
+                        {currentItem?.phase === 'drill' ? '🔁 Круг' : '📌 SRS'}
+                      </span>
                     </div>
                     <span className="interval-badge">
                       {currentExercise.kind === 'cloze' ? '🎬 Вставь в цитату' : '🎯 Выбери перевод'}
@@ -1170,16 +1322,23 @@ export function App() {
             </div>
 
             <div className="setting-row">
-              <span style={{ fontSize: 13.5, fontWeight: 600 }}>Слов в день</span>
+              <span style={{ fontSize: 13.5, fontWeight: 600 }}>Повторений в день</span>
               <GlassSelect
                 compact
                 value={String(prefs.dailyGoal)}
-                onChange={(val) => updatePrefs({ dailyGoal: Number(val) })}
+                onChange={(val) => {
+                  const n = Number(val);
+                  if (n > 0) setCustomGoalInput(String(n));
+                  updatePrefs({ dailyGoal: n, goalChosen: true });
+                }}
                 options={[
-                  { value: '10', label: '10 слов' },
-                  { value: '15', label: '15 слов' },
-                  { value: '20', label: '20 слов' },
-                  { value: '30', label: '30 слов' },
+                  { value: '10', label: 'Лайт · 10' },
+                  { value: '15', label: 'Оптима · 15' },
+                  { value: '25', label: 'Профи · 25' },
+                  { value: '40', label: 'Хардкор · 40' },
+                  ...([0, 10, 15, 25, 40].includes(prefs.dailyGoal)
+                    ? []
+                    : [{ value: String(prefs.dailyGoal), label: `Своя · ${prefs.dailyGoal}` }]),
                   { value: '0', label: 'Без лимита' },
                 ]}
               />

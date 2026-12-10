@@ -5,6 +5,7 @@ import type { ResolvedExerciseKind } from './exercises';
 
 export const MAX_HEARTS = 5;
 export const HEAL_STREAK_STEP = 5; // Every 5 correct answers in a row restores +1 heart
+export const DAILY_GOAL_BONUS_XP = 50;
 
 export interface LevelInfo {
   level: number;
@@ -67,8 +68,9 @@ export interface BadgeDef {
 
 export const BADGES: BadgeDef[] = [
   { id: 'first_step', icon: '🎬', title: 'Первая сцена', desc: 'Повторить хотя бы 1 слово' },
+  { id: 'goal_daily', icon: '🎯', title: 'План выполнен', desc: 'Закрыть 100% дневной цели' },
   { id: 'binge_25', icon: '🍿', title: 'Сериаломан', desc: 'Собрать 25+ слов из видео' },
-  { id: 'combo_10', icon: '🎯', title: 'Снайпер', desc: 'Комбо 10 верных ответов подряд' },
+  { id: 'combo_10', icon: '⚡', title: 'Снайпер', desc: 'Комбо 10 верных ответов подряд' },
   { id: 'perfect_hearts', icon: '❤️', title: 'Неуязвимый', desc: 'Завершить сессию с 5/5 сердечек' },
   { id: 'streak_7', icon: '🔥', title: 'Неделя огня', desc: 'Заниматься 7 дней подряд' },
   { id: 'master_20', icon: '🎓', title: 'Мастер кадра', desc: 'Выучить 20+ слов полностью' },
@@ -92,6 +94,7 @@ export function evaluateNewBadges(params: {
   };
 
   check('first_step', (params.stats.totalReviewed || 0) >= 1);
+  check('goal_daily', !!params.stats.dailyGoalBonusDate);
   check('binge_25', params.words.length >= 25);
   check('combo_10', Math.max(params.stats.bestCombo || 0, params.currentCombo) >= 10);
   check('perfect_hearts', params.sessionCompleted && params.heartsRemaining >= MAX_HEARTS);
