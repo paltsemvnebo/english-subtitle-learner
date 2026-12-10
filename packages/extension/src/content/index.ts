@@ -288,10 +288,15 @@ function setupMainBridgeListener(): void {
 }
 
 function detectTrackLanguage(track: SubtitleTrack): string {
-  const sample = track.cues.slice(0, 8).map((c) => c.text).join(' ');
-  const cyrillicCount = (sample.match(/[а-яА-ЯёЁ]/g) || []).length;
+  const sample = track.cues.slice(0, 25).map((c) => c.text).join(' ');
+  const cyrillicCount = (sample.match(/[а-яА-ЯёЁіїєґІЇЄҐўЎ]/g) || []).length;
   const latinCount = (sample.match(/[a-zA-Z]/g) || []).length;
-  if (cyrillicCount > latinCount && cyrillicCount > 5) return 'ru';
+  if (cyrillicCount > latinCount && cyrillicCount > 5) {
+    if (/[іїєґІЇЄҐ]/.test(sample)) return 'uk';
+    if (/[ўЎ]/.test(sample)) return 'be';
+    if (/[әғқңөұүһӘҒҚҢӨҰҮҺ]/.test(sample)) return 'kk';
+    return 'ru';
+  }
   if (latinCount > cyrillicCount && latinCount > 5) return 'en';
   return track.language || 'unknown';
 }
@@ -299,7 +304,14 @@ function detectTrackLanguage(track: SubtitleTrack): string {
 function addOrMergeTrack(track: SubtitleTrack, mergeSegments = false): void {
   track.language = detectTrackLanguage(track);
   if (!track.label) {
-    track.label = track.language === 'en' ? 'English' : track.language === 'ru' ? 'Русский' : track.language;
+    track.label =
+      track.language === 'en'
+        ? 'English'
+        : track.language === 'ru'
+          ? 'Русский'
+          : track.language === 'uk'
+            ? 'Українська'
+            : track.language;
   }
 
   // Detect HLS/segmented VTT chunks (short segments or explicit merge flag) and append cues into one track
@@ -579,12 +591,19 @@ function setupVideoTracking(video: HTMLVideoElement): void {
 }
 
 function getRussianCueAt(time: number): string | null {
-  const ruTrack = currentSubtitles.find((t) =>
-    (t.language || '').toLowerCase().startsWith('ru')
-  );
-  if (!ruTrack) return null;
-  const ruCue = ruTrack.cues.find((c) => time >= c.startTime && time <= c.endTime);
-  return ruCue?.text || null;
+  const targetLang = (currentSettings.targetLanguage || 'ru').toLowerCase();
+  const matchingTrack = currentSubtitles.find((t) => {
+    const lang = (t.language || '').toLowerCase();
+    if (!lang.startsWith(targetLang)) return false;
+    if (targetLang === 'ru') {
+      const sample = t.cues.slice(0, 25).map((c) => c.text).join(' ');
+      if (/[іїєґІЇЄҐ]/.test(sample)) return false;
+    }
+    return true;
+  });
+  if (!matchingTrack) return null;
+  const matchingCue = matchingTrack.cues.find((c) => time >= c.startTime && time <= c.endTime);
+  return matchingCue?.text || null;
 }
 
 function requestSentenceTranslation(cleanText: string, onDone: (translated: string) => void): void {
