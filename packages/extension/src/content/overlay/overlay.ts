@@ -268,8 +268,8 @@ export class SubtitleHighlighter {
 
   /** Process subtitle text and return HTML with word spans */
   processSubtitleText(text: string): string {
-    // Split into words, preserving punctuation
-    const words = text.split(/(\s+|[.,!?;:()\[\]{}""''—–-])/).filter(w => w.length > 0);
+    // Keep apostrophes inside contractions (I'm, don't, it's) as a single word
+    const words = text.split(/(\s+|[.,!?;:()\[\]{}""«»—–-])/).filter(w => w.length > 0);
 
     return words.map(word => {
       // Check if it's a word (not just punctuation/whitespace)
