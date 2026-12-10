@@ -1,11 +1,15 @@
 # English Subtitle Extension — PRD и Архитектура
 
-> **Статус проекта (10.12.2026):** ✅ **v0.2 Beta работает End-to-End!**
+> **Статус проекта (11.12.2026):** ✅ **v1.0 собран для Chrome Web Store! Mini App (`?v=7`) и Cloudflare D1 Sync (`esl-sync-worker`) работают.**
+> - **Руководство для ИИ-агентов:** [[AGENTS]]
+> - **Задачи и Backlog:** [[📋 Задачи]]
 > - **Репозиторий:** https://github.com/paltsemvnebo/english-subtitle-learner
 > - **Telegram Mini App (GitHub Pages):** https://paltsemvnebo.github.io/english-subtitle-learner/
+> - **Privacy Policy:** https://paltsemvnebo.github.io/english-subtitle-learner/privacy.html
+> - **Sync Backend (Cloudflare Worker + D1):** https://esl-sync-worker.paltsemvnebo.workers.dev
 > - **Telegram-бот:** `@lyazgin_esl_bot` (https://t.me/lyazgin_esl_bot)
 > - **Рынок и монетизация:** [[💰 Монетизация и Анализ рынка]] (оценка актуальности **82/100**)
-> - **Архитектурный принцип:** 100% Client-Side, Zero-Cost — все вычисления, хранение и синхронизация происходят на стороне пользователя без единого бэкенд-сервера.
+> - **Архитектурный принцип:** Zero-Cost Serverless — расширение и Mini App работают на стороне клиента, а синхронизация, авторизация через бота и напоминания работают на бесплатном тире Cloudflare Workers + D1.
 
 ## 🎯 Проблема
 На популярных сайтах для просмотра сериалов (LordSerials, HDRezka, KinoGo, Seasonvar, и др.) субтитры:
