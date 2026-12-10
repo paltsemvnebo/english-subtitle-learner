@@ -315,39 +315,7 @@
   color: #ffffff;
 }
 
-/* Player corner status pill */
-.esl-status-pill {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 2147483645;
-  padding: 4px 10px;
-  border-radius: 9999px;
-  background: rgba(15, 23, 42, 0.78);
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  color: #e2e8f0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.2px;
-  cursor: pointer;
-  opacity: 0.72;
-  transition: opacity 0.15s ease, background-color 0.15s ease;
-  user-select: none;
-  pointer-events: auto;
-}
-
-.esl-status-pill:hover {
-  opacity: 1;
-  background: rgba(14, 165, 233, 0.9);
-  color: #ffffff;
-}
-
-.esl-status-pill.active {
-  border-color: rgba(34, 197, 94, 0.7);
-}
-
-/* Top-right controls container */
+/* Top-right collapsible controls (launcher circle 'E' + auto-collapsing bar) */
 .esl-controls-top-right {
   position: absolute;
   top: 12px;
@@ -355,32 +323,144 @@
   z-index: 2147483645;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  pointer-events: none;
 }
 
-.esl-controls-top-right .esl-status-pill {
-  position: static;
+.esl-launcher-btn {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #f8fafc;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.72;
+  pointer-events: auto;
+  user-select: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.16s ease, transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.esl-launcher-btn::after {
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #64748b;
+  border: 1.5px solid rgba(15, 23, 42, 0.9);
+}
+
+.esl-launcher-btn.active::after {
+  background: #22c55e;
+}
+
+.esl-launcher-btn:hover,
+.esl-controls-top-right.expanded .esl-launcher-btn {
+  opacity: 1;
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(15, 23, 42, 0.9);
+}
+
+.esl-controls-drawer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  transform: translateX(10px) scale(0.96);
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.esl-controls-top-right.expanded .esl-controls-drawer {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+  pointer-events: auto;
+}
+
+.esl-status-pill {
+  padding: 4px 9px;
+  border-radius: 9999px;
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #e2e8f0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.esl-status-pill:hover {
+  background: rgba(14, 165, 233, 0.85);
+  color: #ffffff;
+}
+
+.esl-status-pill.active {
+  border-color: rgba(34, 197, 94, 0.6);
 }
 
 .esl-mode-pill {
   padding: 4px 9px;
   border-radius: 9999px;
-  background: rgba(15, 23, 42, 0.78);
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.3);
   color: #38bdf8;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
-  opacity: 0.78;
-  transition: opacity 0.15s ease, background-color 0.15s ease;
   user-select: none;
-  pointer-events: auto;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .esl-mode-pill:hover {
-  opacity: 1;
   background: rgba(14, 165, 233, 0.25);
+}
+
+.esl-move-btn {
+  padding: 4px 8px;
+  border-radius: 9999px;
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #cbd5e1;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.esl-move-btn:hover {
+  background: rgba(14, 165, 233, 0.25);
+  color: #ffffff;
+}
+
+.esl-move-btn.active {
+  background: rgba(14, 165, 233, 0.85);
+  border-color: #38bdf8;
+  color: #ffffff;
 }
 
 /* Dual subtitle lines */
@@ -525,54 +605,20 @@
   cursor: pointer;
 }
 
-/* Subtle drag handle on top of subtitle bar (appears on hover / pause) */
-.esl-drag-handle {
-  position: absolute;
-  top: -12px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 12px;
-  border-radius: 9999px;
-  background: rgba(15, 23, 42, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+/* Move mode (only active when toggled from top-right controls) */
+.esl-subtitle-bar.esl-move-mode {
   cursor: grab;
-  opacity: 0;
+  outline: 1.5px dashed rgba(56, 189, 248, 0.75);
+  outline-offset: 3px;
+  user-select: none;
+}
+
+.esl-subtitle-bar.esl-move-mode * {
   pointer-events: none;
-  transition: opacity 0.15s ease, background-color 0.15s ease;
-}
-
-.esl-drag-handle::after {
-  content: '';
-  width: 20px;
-  height: 3px;
-  border-radius: 2px;
-  background: rgba(148, 163, 184, 0.75);
-}
-
-.esl-subtitle-bar:hover .esl-drag-handle,
-.esl-subtitle-bar.esl-paused .esl-drag-handle,
-.esl-subtitle-bar.esl-dragging .esl-drag-handle {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.esl-drag-handle:hover {
-  background: rgba(14, 165, 233, 0.85);
-}
-
-.esl-drag-handle:hover::after {
-  background: #ffffff;
 }
 
 .esl-subtitle-bar.esl-dragging {
+  cursor: grabbing;
   user-select: none;
   transition: none;
-}
-
-.esl-subtitle-bar.esl-dragging .esl-drag-handle {
-  cursor: grabbing;
 }

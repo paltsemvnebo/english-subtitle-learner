@@ -17,13 +17,15 @@ export interface SubtitleBarOptions {
 
 export class SubtitleBar {
   private bar: HTMLDivElement;
-  private dragHandle: HTMLDivElement;
   private contentEl: HTMLDivElement;
   private prevBtn: HTMLButtonElement;
   private nextBtn: HTMLButtonElement;
   private controls: HTMLDivElement;
+  private launcherBtn: HTMLButtonElement;
+  private drawer: HTMLDivElement;
   private pill: HTMLDivElement;
   private modeBtn: HTMLButtonElement;
+  private moveBtn: HTMLButtonElement;
   private scaleLabel: HTMLSpanElement;
   private video: HTMLVideoElement | null = null;
   private currentEnCue: SubtitleCue | null = null;
@@ -31,6 +33,9 @@ export class SubtitleBar {
   private mode: SubtitleDisplayMode = 'dual';
   private scale = 1;
   private offset = { x: 0, y: 0 };
+  private moveMode = false;
+  private drawerExpanded = false;
+  private collapseTimer: ReturnType<typeof setTimeout> | null = null;
   private enabled = true;
   private hasSubtitles = false;
   private savedWords = new Set<string>();
@@ -71,9 +76,6 @@ export class SubtitleBar {
       }, 100);
     });
 
-    this.dragHandle = document.createElement('div');
-    this.dragHandle.className = 'esl-drag-handle';
-    this.dragHandle.title = 'Перетащите, чтобы подвинуть субтитры (двойной клик — сброс)';
     this.setupDragging();
 
     this.prevBtn = document.createElement('button');
@@ -101,17 +103,21 @@ export class SubtitleBar {
       this.onNavigateCue?.(1);
     });
 
-    this.bar.appendChild(this.dragHandle);
     this.bar.appendChild(this.prevBtn);
     this.bar.appendChild(this.contentEl);
     this.bar.appendChild(this.nextBtn);
 
     this.controls = document.createElement('div');
     this.controls.className = 'esl-controls-top-right';
+    this.controls.addEventListener('mouseenter', () => this.clearCollapseTimer());
+    this.controls.addEventListener('mouseleave', () => this.scheduleCollapse());
+
+    this.drawer = document.createElement('div');
+    this.drawer.className = 'esl-controls-drawer';
 
     const scaleGroup = document.createElement('div');
     scaleGroup.className = 'esl-scale-group';
-    scaleGroup.title = 'Размер окна субтитров (нажмите на % для сброса)';
+    scaleGroup.title = 'Размер субтитров (нажмите на % для сброса)';
 
     const decBtn = document.createElement('button');
     decBtn.type = 'button';
@@ -120,6 +126,7 @@ export class SubtitleBar {
     decBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.changeScale(-0.1);
+      this.resetCollapseTimer();
     });
 
     this.scaleLabel = document.createElement('span');
@@ -129,6 +136,7 @@ export class SubtitleBar {
       e.stopPropagation();
       this.setScale(1);
       this.onScaleChange?.(1);
+      this.resetCollapseTimer();
     });
 
     const incBtn = document.createElement('button');
@@ -138,6 +146,7 @@ export class SubtitleBar {
     incBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.changeScale(0.1);
+      this.resetCollapseTimer();
     });
 
     scaleGroup.appendChild(decBtn);
@@ -147,7 +156,7 @@ export class SubtitleBar {
     this.modeBtn = document.createElement('button');
     this.modeBtn.type = 'button';
     this.modeBtn.className = 'esl-mode-pill';
-    this.modeBtn.title = 'Переключить режим субтитров: EN+RU / EN / RU';
+    this.modeBtn.title = 'Режим субтитров: EN+RU / EN / RU';
     this.modeBtn.textContent = 'EN+RU';
     this.modeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -155,20 +164,47 @@ export class SubtitleBar {
       const next = order[(order.indexOf(this.mode) + 1) % order.length];
       this.setMode(next);
       this.onModeChange?.(next);
+      this.resetCollapseTimer();
+    });
+
+    this.moveBtn = document.createElement('button');
+    this.moveBtn.type = 'button';
+    this.moveBtn.className = 'esl-move-btn';
+    this.moveBtn.textContent = '✥';
+    this.moveBtn.title = 'Передвинуть субтитры (двойной клик по блоку — сброс позиции)';
+    this.moveBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setMoveMode(!this.moveMode);
+      this.resetCollapseTimer();
     });
 
     this.pill = document.createElement('div');
     this.pill.className = 'esl-status-pill';
-    this.pill.textContent = 'ESL: поиск субтитров...';
-    this.pill.title = 'English Subtitle Learner — нажмите, чтобы вкл/выкл субтитры';
+    this.pill.textContent = 'ESL';
+    this.pill.title = 'Вкл / выкл субтитры';
     this.pill.addEventListener('click', (e) => {
       e.stopPropagation();
       this.setEnabled(!this.enabled);
+      this.resetCollapseTimer();
     });
 
-    this.controls.appendChild(scaleGroup);
-    this.controls.appendChild(this.modeBtn);
-    this.controls.appendChild(this.pill);
+    this.drawer.appendChild(scaleGroup);
+    this.drawer.appendChild(this.modeBtn);
+    this.drawer.appendChild(this.moveBtn);
+    this.drawer.appendChild(this.pill);
+
+    this.launcherBtn = document.createElement('button');
+    this.launcherBtn.type = 'button';
+    this.launcherBtn.className = 'esl-launcher-btn';
+    this.launcherBtn.textContent = 'E';
+    this.launcherBtn.title = 'English Subtitle Learner — настройки субтитров';
+    this.launcherBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setDrawerExpanded(!this.drawerExpanded);
+    });
+
+    this.controls.appendChild(this.drawer);
+    this.controls.appendChild(this.launcherBtn);
 
     this.boundHandleFullscreen = () => this.mountToTarget();
     document.addEventListener('fullscreenchange', this.boundHandleFullscreen);
@@ -208,6 +244,51 @@ export class SubtitleBar {
     this.bar.style.setProperty('--esl-offset-y', `${this.offset.y}px`);
   }
 
+  private setDrawerExpanded(expanded: boolean): void {
+    this.drawerExpanded = expanded;
+    this.controls.classList.toggle('expanded', expanded);
+    if (expanded) {
+      this.scheduleCollapse();
+    } else {
+      this.clearCollapseTimer();
+      if (this.moveMode) {
+        this.setMoveMode(false);
+      }
+    }
+  }
+
+  private scheduleCollapse(): void {
+    this.clearCollapseTimer();
+    if (!this.drawerExpanded || this.moveMode) return;
+    this.collapseTimer = setTimeout(() => {
+      this.setDrawerExpanded(false);
+    }, 6000);
+  }
+
+  private resetCollapseTimer(): void {
+    if (this.drawerExpanded && !this.moveMode) {
+      this.scheduleCollapse();
+    }
+  }
+
+  private clearCollapseTimer(): void {
+    if (this.collapseTimer) {
+      clearTimeout(this.collapseTimer);
+      this.collapseTimer = null;
+    }
+  }
+
+  private setMoveMode(active: boolean): void {
+    this.moveMode = active;
+    this.moveBtn.classList.toggle('active', active);
+    this.bar.classList.toggle('esl-move-mode', active);
+    if (!active) {
+      this.scheduleCollapse();
+    } else {
+      this.clearCollapseTimer();
+    }
+  }
+
   private setupDragging(): void {
     let startX = 0;
     let startY = 0;
@@ -215,13 +296,15 @@ export class SubtitleBar {
     let baseY = 0;
     let dragging = false;
 
-    this.dragHandle.addEventListener('dblclick', (e) => {
+    this.bar.addEventListener('dblclick', (e) => {
+      if (!this.moveMode) return;
       e.stopPropagation();
       this.setOffset({ x: 0, y: 0 });
       this.onOffsetChange?.({ x: 0, y: 0 });
     });
 
-    this.dragHandle.addEventListener('mousedown', (e) => {
+    this.bar.addEventListener('mousedown', (e) => {
+      if (!this.moveMode) return;
       e.preventDefault();
       e.stopPropagation();
       dragging = true;
@@ -258,17 +341,18 @@ export class SubtitleBar {
 
   setStatusText(text: string, active: boolean): void {
     this.hasSubtitles = active;
+    this.launcherBtn.classList.toggle('active', active);
     this.pill.classList.toggle('active', active);
-    this.pill.textContent = this.enabled ? text : 'ESL: скрыто (нажмите)';
+    this.pill.textContent = this.enabled ? text : 'ESL: скрыто';
   }
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) {
       this.bar.classList.add('hidden');
-      this.pill.textContent = 'ESL: скрыто (нажмите)';
+      this.pill.textContent = 'ESL: скрыто';
     } else {
-      this.pill.textContent = this.hasSubtitles ? 'ESL: субтитры активны' : 'ESL: включите CC';
+      this.pill.textContent = this.hasSubtitles ? 'ESL: активны' : 'ESL: включите CC';
       this.renderCurrent();
     }
   }
@@ -458,6 +542,7 @@ export class SubtitleBar {
   }
 
   destroy(): void {
+    this.clearCollapseTimer();
     if (this.hoverLeaveTimer) {
       clearTimeout(this.hoverLeaveTimer);
       this.hoverLeaveTimer = null;
