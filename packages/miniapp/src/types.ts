@@ -45,4 +45,10 @@ export interface StudyStats {
   lastStudyDate: string; // YYYY-MM-DD
   reviewedToday: number;
   totalReviewed: number;
+  weeklyHistory: Record<string, number>;
+}
+
+export interface ReminderSettings {
+  enabled: boolean;
+  localHour: number; // 0..23
 }

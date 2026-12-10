@@ -55,3 +55,32 @@ export async function syncWithCloudflare(
   const data = (await res.json()) as { code: string; words: SavedWord[] };
   return data;
 }
+
+export async function updateReminderSubscription(params: {
+  chatId: number;
+  localHour: number;
+  enabled: boolean;
+  streak: number;
+  dueCount: number;
+  workerUrl?: string;
+}): Promise<void> {
+  const tzOffsetMinutes = new Date().getTimezoneOffset(); // e.g. -420 for UTC+7
+  const hourUtc = ((params.localHour + Math.round(tzOffsetMinutes / 60)) % 24 + 24) % 24;
+
+  const res = await fetch(`${normalizeBaseUrl(params.workerUrl)}/reminders/subscribe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chatId: params.chatId,
+      hourUtc,
+      timezoneOffset: tzOffsetMinutes,
+      enabled: params.enabled,
+      streak: params.streak,
+      dueCount: params.dueCount,
+    }),
+  });
+
+  if (!res.ok) {
+    throw new Error('Не удалось сохранить напоминание');
+  }
+}

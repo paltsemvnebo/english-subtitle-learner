@@ -2,7 +2,10 @@
 
 export interface Env {
   DB: D1Database;
+  BOT_TOKEN?: string;
 }
+
+const MINIAPP_URL = 'https://paltsemvnebo.github.io/english-subtitle-learner/';
 
 interface SyncWord {
   id: string;
@@ -196,6 +199,117 @@ export default {
       }
     }
 
+    // POST /reminders/subscribe -> register or update daily Telegram reminder
+    if (request.method === 'POST' && path === '/reminders/subscribe') {
+      try {
+        const body = (await request.json()) as {
+          chatId?: number;
+          hourUtc?: number;
+          timezoneOffset?: number;
+          enabled?: boolean;
+          streak?: number;
+          dueCount?: number;
+        };
+        if (!body.chatId || typeof body.hourUtc !== 'number') {
+          return json({ error: 'chatId and hourUtc required' }, 400);
+        }
+        const hourUtc = ((Math.floor(body.hourUtc) % 24) + 24) % 24;
+        const enabled = body.enabled !== false ? 1 : 0;
+        const tzOffset = Math.floor(body.timezoneOffset || 0);
+        const streak = Math.max(0, Math.floor(body.streak || 0));
+        const dueCount = Math.max(0, Math.floor(body.dueCount || 0));
+        const updatedAt = Date.now();
+
+        await env.DB.prepare(
+          `INSERT INTO reminders (chat_id, hour_utc, timezone_offset, enabled, streak, due_count, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(chat_id) DO UPDATE SET
+             hour_utc = excluded.hour_utc,
+             timezone_offset = excluded.timezone_offset,
+             enabled = excluded.enabled,
+             streak = excluded.streak,
+             due_count = excluded.due_count,
+             updated_at = excluded.updated_at`
+        )
+          .bind(body.chatId, hourUtc, tzOffset, enabled, streak, dueCount, updatedAt)
+          .run();
+
+        return json({ ok: true, chatId: body.chatId, hourUtc, enabled: !!enabled }, 200);
+      } catch {
+        return json({ error: 'Invalid reminder payload' }, 400);
+      }
+    }
+
+    // GET /reminders/:chatId
+    const remMatch = path.match(/^\/reminders\/(\d+)$/);
+    if (request.method === 'GET' && remMatch) {
+      const chatId = Number(remMatch[1]);
+      const row = await env.DB.prepare(
+        'SELECT chat_id, hour_utc, timezone_offset, enabled, streak, due_count FROM reminders WHERE chat_id = ?'
+      )
+        .bind(chatId)
+        .first();
+      if (!row) return json({ enabled: false }, 200);
+      return json(row, 200);
+    }
+
     return json({ error: 'Not found' }, 404);
+  },
+
+  async scheduled(event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
+    if (!env.BOT_TOKEN) {
+      console.warn('BOT_TOKEN secret not set; skipping reminder cron');
+      return;
+    }
+
+    const now = new Date(event.scheduledTime || Date.now());
+    const currentHourUtc = now.getUTCHours();
+    const todayUtc = now.toISOString().slice(0, 10);
+
+    const { results } = await env.DB.prepare(
+      `SELECT chat_id, streak, due_count
+       FROM reminders
+       WHERE enabled = 1 AND hour_utc = ? AND (last_sent_date IS NULL OR last_sent_date != ?)
+       LIMIT 500`
+    )
+      .bind(currentHourUtc, todayUtc)
+      .all<{ chat_id: number; streak: number; due_count: number }>();
+
+    if (!results || results.length === 0) return;
+
+    for (const row of results) {
+      const dueLabel = row.due_count > 0 ? `${row.due_count} слов ждут повторения` : 'пора освежить слова из сериалов';
+      const streakLine = row.streak > 0 ? `\n🔥 Твой стрик: ${row.streak} дн. — не дай ему сгореть!` : '';
+      const text = `🎬 Время 2-минутной тренировки!\nСегодня ${dueLabel}.${streakLine}`;
+
+      try {
+        const tgRes = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: row.chat_id,
+            text,
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  {
+                    text: row.due_count > 0 ? `🃏 Повторить ${row.due_count} слов` : '🃏 Открыть карточки',
+                    web_app: { url: MINIAPP_URL },
+                  },
+                ],
+              ],
+            },
+          }),
+        });
+
+        if (tgRes.ok) {
+          await env.DB.prepare('UPDATE reminders SET last_sent_date = ? WHERE chat_id = ?')
+            .bind(todayUtc, row.chat_id)
+            .run();
+        }
+      } catch (err) {
+        console.error('Failed to send reminder to', row.chat_id, err);
+      }
+    }
   },
 };

@@ -1,6 +1,6 @@
 /** Telegram CloudStorage wrapper with automatic 3.5KB chunking + localStorage fallback */
 
-import type { SavedWord, StudyStats, SyncConfig } from '../types';
+import type { ReminderSettings, SavedWord, StudyStats, SyncConfig } from '../types';
 
 interface TgCloudStorage {
   setItem(key: string, value: string, cb?: (err: Error | null, ok?: boolean) => void): void;
@@ -38,6 +38,7 @@ const META_KEY = 'esl_words_meta';
 const CHUNK_PREFIX = 'esl_words_c_';
 const SYNC_KEY = 'esl_sync_cfg';
 const STATS_KEY = 'esl_study_stats';
+const REMINDER_KEY = 'esl_reminder_cfg';
 
 export async function loadWordsFromStorage(): Promise<SavedWord[]> {
   try {
@@ -99,18 +100,20 @@ export async function loadStudyStats(): Promise<StudyStats> {
     const raw = await cloudGet(STATS_KEY);
     const parsed: StudyStats = raw
       ? JSON.parse(raw)
-      : { streak: 0, lastStudyDate: '', reviewedToday: 0, totalReviewed: 0 };
+      : { streak: 0, lastStudyDate: '', reviewedToday: 0, totalReviewed: 0, weeklyHistory: {} };
     const today = getTodayStr();
+    const weeklyHistory = parsed.weeklyHistory || {};
     if (parsed.lastStudyDate !== today) {
       return {
         ...parsed,
         reviewedToday: 0,
         streak: parsed.lastStudyDate === getYesterdayStr() ? parsed.streak : 0,
+        weeklyHistory,
       };
     }
-    return parsed;
+    return { ...parsed, weeklyHistory };
   } catch {
-    return { streak: 0, lastStudyDate: '', reviewedToday: 0, totalReviewed: 0 };
+    return { streak: 0, lastStudyDate: '', reviewedToday: 0, totalReviewed: 0, weeklyHistory: {} };
   }
 }
 
@@ -124,12 +127,29 @@ export async function recordStudyReview(prev: StudyStats): Promise<StudyStats> {
         ? prev.streak + 1
         : 1;
 
+  const reviewedToday = prev.lastStudyDate === today ? prev.reviewedToday + 1 : 1;
+  const weeklyHistory = { ...(prev.weeklyHistory || {}), [today]: reviewedToday };
+
   const next: StudyStats = {
     streak: nextStreak,
     lastStudyDate: today,
-    reviewedToday: prev.lastStudyDate === today ? prev.reviewedToday + 1 : 1,
+    reviewedToday,
     totalReviewed: (prev.totalReviewed || 0) + 1,
+    weeklyHistory,
   };
   await cloudSet(STATS_KEY, JSON.stringify(next));
   return next;
+}
+
+export async function loadReminderSettings(): Promise<ReminderSettings> {
+  try {
+    const raw = await cloudGet(REMINDER_KEY);
+    return raw ? JSON.parse(raw) : { enabled: false, localHour: 19 };
+  } catch {
+    return { enabled: false, localHour: 19 };
+  }
+}
+
+export async function saveReminderSettings(cfg: ReminderSettings): Promise<void> {
+  await cloudSet(REMINDER_KEY, JSON.stringify(cfg));
 }
