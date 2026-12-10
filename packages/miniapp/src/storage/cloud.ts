@@ -1,6 +1,12 @@
 /** Telegram CloudStorage wrapper with automatic 3.5KB chunking + localStorage fallback */
 
-import type { ReminderSettings, SavedWord, StudyStats, SyncConfig } from '../types';
+import type {
+  ReminderSettings,
+  SavedWord,
+  StudyPreferences,
+  StudyStats,
+  SyncConfig,
+} from '../types';
 
 interface TgCloudStorage {
   setItem(key: string, value: string, cb?: (err: Error | null, ok?: boolean) => void): void;
@@ -38,7 +44,16 @@ const META_KEY = 'esl_words_meta';
 const CHUNK_PREFIX = 'esl_words_c_';
 const SYNC_KEY = 'esl_sync_cfg';
 const STATS_KEY = 'esl_study_stats';
+const PREFS_KEY = 'esl_study_prefs';
 const REMINDER_KEY = 'esl_reminder_cfg';
+
+export const DEFAULT_STUDY_PREFS: StudyPreferences = {
+  pace: 'standard',
+  dailyGoal: 15,
+  masteryTarget: 4,
+  defaultMode: 'mix',
+  reverseCards: false,
+};
 
 export async function loadWordsFromStorage(): Promise<SavedWord[]> {
   try {
@@ -96,28 +111,49 @@ function getYesterdayStr(): string {
 }
 
 export async function loadStudyStats(): Promise<StudyStats> {
+  const empty: StudyStats = {
+    streak: 0,
+    lastStudyDate: '',
+    reviewedToday: 0,
+    totalReviewed: 0,
+    weeklyHistory: {},
+    xp: 0,
+    bestCombo: 0,
+    perfectSessions: 0,
+    badges: [],
+  };
   try {
     const raw = await cloudGet(STATS_KEY);
-    const parsed: StudyStats = raw
-      ? JSON.parse(raw)
-      : { streak: 0, lastStudyDate: '', reviewedToday: 0, totalReviewed: 0, weeklyHistory: {} };
+    const parsed: StudyStats = raw ? { ...empty, ...JSON.parse(raw) } : empty;
     const today = getTodayStr();
     const weeklyHistory = parsed.weeklyHistory || {};
+    const badges = Array.isArray(parsed.badges) ? parsed.badges : [];
     if (parsed.lastStudyDate !== today) {
       return {
         ...parsed,
         reviewedToday: 0,
         streak: parsed.lastStudyDate === getYesterdayStr() ? parsed.streak : 0,
         weeklyHistory,
+        badges,
       };
     }
-    return { ...parsed, weeklyHistory };
+    return { ...parsed, weeklyHistory, badges };
   } catch {
-    return { streak: 0, lastStudyDate: '', reviewedToday: 0, totalReviewed: 0, weeklyHistory: {} };
+    return empty;
   }
 }
 
-export async function recordStudyReview(prev: StudyStats): Promise<StudyStats> {
+export interface StudyReviewMeta {
+  xpEarned?: number;
+  combo?: number;
+  bonusPerfectSession?: boolean;
+  newBadges?: string[];
+}
+
+export async function recordStudyReview(
+  prev: StudyStats,
+  meta: StudyReviewMeta = {}
+): Promise<StudyStats> {
   const today = getTodayStr();
   const yesterday = getYesterdayStr();
   const nextStreak =
@@ -129,6 +165,9 @@ export async function recordStudyReview(prev: StudyStats): Promise<StudyStats> {
 
   const reviewedToday = prev.lastStudyDate === today ? prev.reviewedToday + 1 : 1;
   const weeklyHistory = { ...(prev.weeklyHistory || {}), [today]: reviewedToday };
+  const mergedBadges = Array.from(
+    new Set([...(prev.badges || []), ...(meta.newBadges || [])])
+  );
 
   const next: StudyStats = {
     streak: nextStreak,
@@ -136,9 +175,30 @@ export async function recordStudyReview(prev: StudyStats): Promise<StudyStats> {
     reviewedToday,
     totalReviewed: (prev.totalReviewed || 0) + 1,
     weeklyHistory,
+    xp: (prev.xp || 0) + (meta.xpEarned || 0),
+    bestCombo: Math.max(prev.bestCombo || 0, meta.combo || 0),
+    perfectSessions: (prev.perfectSessions || 0) + (meta.bonusPerfectSession ? 1 : 0),
+    badges: mergedBadges,
   };
   await cloudSet(STATS_KEY, JSON.stringify(next));
   return next;
+}
+
+export async function saveStudyStatsDirect(next: StudyStats): Promise<void> {
+  await cloudSet(STATS_KEY, JSON.stringify(next));
+}
+
+export async function loadStudyPreferences(): Promise<StudyPreferences> {
+  try {
+    const raw = await cloudGet(PREFS_KEY);
+    return raw ? { ...DEFAULT_STUDY_PREFS, ...JSON.parse(raw) } : DEFAULT_STUDY_PREFS;
+  } catch {
+    return DEFAULT_STUDY_PREFS;
+  }
+}
+
+export async function saveStudyPreferences(prefs: StudyPreferences): Promise<void> {
+  await cloudSet(PREFS_KEY, JSON.stringify(prefs));
 }
 
 export async function loadReminderSettings(): Promise<ReminderSettings> {

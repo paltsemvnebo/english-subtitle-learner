@@ -46,6 +46,21 @@ export interface StudyStats {
   reviewedToday: number;
   totalReviewed: number;
   weeklyHistory: Record<string, number>;
+  xp?: number;
+  bestCombo?: number;
+  perfectSessions?: number;
+  badges?: string[];
+}
+
+export type PacePreset = 'fast' | 'standard' | 'long';
+export type StudyMode = 'mix' | 'cards' | 'quiz' | 'cloze';
+
+export interface StudyPreferences {
+  pace: PacePreset;
+  dailyGoal: number; // 0 = unlimited
+  masteryTarget: number; // successful recalls required for "mastered"
+  defaultMode: StudyMode;
+  reverseCards: boolean;
 }
 
 export interface ReminderSettings {

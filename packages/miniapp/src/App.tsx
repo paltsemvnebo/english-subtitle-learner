@@ -1,19 +1,54 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ReminderSettings, SavedWord, StudyStats, SyncConfig } from './types';
+import type {
+  PacePreset,
+  ReminderSettings,
+  SavedWord,
+  StudyMode,
+  StudyPreferences,
+  StudyStats,
+  SyncConfig,
+} from './types';
 import {
+  DEFAULT_STUDY_PREFS,
   loadReminderSettings,
+  loadStudyPreferences,
   loadStudyStats,
   loadSyncConfig,
   loadWordsFromStorage,
   recordStudyReview,
   saveReminderSettings,
+  saveStudyPreferences,
   saveSyncConfig,
   saveWordsToStorage,
 } from './storage/cloud';
-import { getDueWords, reviewWord } from './srs/sm2';
+import {
+  PACE_META,
+  buildSessionQueue,
+  getDueWords,
+  getNextIntervalLabel,
+  isWordMastered,
+  reviewWord,
+  type SessionPracticeKind,
+} from './srs/sm2';
+import { createExercise, type QuizOption, type ResolvedExerciseKind } from './srs/exercises';
+import {
+  BADGES,
+  HEAL_STREAK_STEP,
+  MAX_HEARTS,
+  computeAnswerXp,
+  evaluateNewBadges,
+  getComboMultiplier,
+  getLevelInfo,
+} from './srs/gamification';
 import { syncWithGist } from './sync/gist';
 import { syncWithCloudflare, updateReminderSubscription } from './sync/cloudflare';
-import { getStartParamSyncCode, getTelegramUserId, hapticSuccess, hapticTap, hapticWarning } from './utils/tg';
+import {
+  getStartParamSyncCode,
+  getTelegramUserId,
+  hapticSuccess,
+  hapticTap,
+  hapticWarning,
+} from './utils/tg';
 import { GlassSelect } from './components/GlassSelect';
 
 type Tab = 'study' | 'dictionary' | 'stats' | 'settings';
@@ -50,42 +85,109 @@ export function App() {
     reviewedToday: 0,
     totalReviewed: 0,
     weeklyHistory: {},
+    xp: 0,
+    bestCombo: 0,
+    perfectSessions: 0,
+    badges: [],
   });
+  const [prefs, setPrefs] = useState<StudyPreferences>(DEFAULT_STUDY_PREFS);
   const [reminder, setReminder] = useState<ReminderSettings>({ enabled: false, localHour: 19 });
+
   const [codeInput, setCodeInput] = useState('');
   const [sourceFilter, setSourceFilter] = useState<string>('all');
   const [dictFilter, setDictFilter] = useState<DictFilter>('all');
-  const [revealed, setRevealed] = useState(false);
-  const [dragX, setDragX] = useState(0);
-  const [sessionDoneCount, setSessionDoneCount] = useState(0);
   const [search, setSearch] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [reminderMsg, setReminderMsg] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
 
+  // Study arena & gamification session state
+  const [studyMode, setStudyMode] = useState<StudyMode>('mix');
+  const [practiceKind, setPracticeKind] = useState<SessionPracticeKind>('daily');
+  const [sessionQueue, setSessionQueue] = useState<string[]>([]);
+  const [sessionTotalCount, setSessionTotalCount] = useState(0);
+  const [sessionDoneCount, setSessionDoneCount] = useState(0);
+  const [attemptTick, setAttemptTick] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const [dragX, setDragX] = useState(0);
+  const [quizChoice, setQuizChoice] = useState<string | null>(null);
+  const [hearts, setHearts] = useState(MAX_HEARTS);
+  const [unlimitedHearts, setUnlimitedHearts] = useState(false);
+  const [combo, setCombo] = useState(0);
+  const [sessionXp, setSessionXp] = useState(0);
+  const [xpBurstText, setXpBurstText] = useState('');
+  const [freshBadges, setFreshBadges] = useState<string[]>([]);
+
   const startXRef = useRef<number | null>(null);
+  const burstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const quizLockRef = useRef(false);
+
+  function showBurst(text: string) {
+    setXpBurstText(text);
+    if (burstTimerRef.current) clearTimeout(burstTimerRef.current);
+    burstTimerRef.current = setTimeout(() => setXpBurstText(''), 1800);
+  }
+
+  function startSession(
+    kind: SessionPracticeKind,
+    allWords: SavedWord[],
+    activePrefs: StudyPreferences,
+    activeReviewedToday: number,
+    activeSource: string,
+    options?: { resetHearts?: boolean }
+  ) {
+    const scoped =
+      activeSource === 'all'
+        ? allWords
+        : allWords.filter((w) => getSourceName(w) === activeSource);
+    const queueWords = buildSessionQueue(scoped, activePrefs, activeReviewedToday, kind);
+    const ids = queueWords.map((w) => w.id);
+
+    setPracticeKind(kind);
+    setSessionQueue(ids);
+    setSessionTotalCount(ids.length);
+    setSessionDoneCount(0);
+    setRevealed(false);
+    setDragX(0);
+    setQuizChoice(null);
+    quizLockRef.current = false;
+    setAttemptTick((t) => t + 1);
+
+    if (options?.resetHearts !== false) {
+      setHearts(MAX_HEARTS);
+      setUnlimitedHearts(false);
+      setCombo(0);
+      setSessionXp(0);
+      setFreshBadges([]);
+    }
+  }
 
   useEffect(() => {
     (async () => {
-      const [loadedWords, loadedCfg, loadedStats, loadedRem] = await Promise.all([
+      const [loadedWords, loadedCfg, loadedStats, loadedRem, loadedPrefs] = await Promise.all([
         loadWordsFromStorage(),
         loadSyncConfig(),
         loadStudyStats(),
         loadReminderSettings(),
+        loadStudyPreferences(),
       ]);
       setWords(loadedWords);
       setSyncCfg(loadedCfg);
       setStats(loadedStats);
       setReminder(loadedRem);
+      setPrefs(loadedPrefs);
+      setStudyMode(loadedPrefs.defaultMode);
+
+      startSession('daily', loadedWords, loadedPrefs, loadedStats.reviewedToday, 'all');
 
       const startCode = getStartParamSyncCode();
       const effectiveCode = startCode || loadedCfg.syncCode;
       if (effectiveCode) {
         setCodeInput(effectiveCode);
         const isFreshDeepLink = Boolean(startCode && startCode !== loadedCfg.syncCode);
-        runCloudflareSync(effectiveCode, loadedWords, loadedCfg.workerUrl, !isFreshDeepLink, loadedCfg);
+        runCloudflareSync(effectiveCode, loadedWords, loadedCfg.workerUrl, !isFreshDeepLink, loadedCfg, loadedPrefs, loadedStats);
       } else if (loadedCfg.githubToken) {
-        runGistSync(loadedCfg.githubToken, loadedCfg.gistId, loadedWords, true);
+        runGistSync(loadedCfg.githubToken, loadedCfg.gistId, loadedWords, true, loadedPrefs, loadedStats);
       }
     })();
   }, []);
@@ -102,28 +204,35 @@ export function App() {
   }, [words, sourceFilter]);
 
   const dueWords = useMemo(() => getDueWords(scopedWords), [scopedWords]);
-  const currentCard = dueWords[0] || null;
-  const nextCard = dueWords[1] || null;
+
+  const wordsById = useMemo(() => {
+    const map = new Map<string, SavedWord>();
+    words.forEach((w) => map.set(w.id, w));
+    return map;
+  }, [words]);
+
+  const currentCard = sessionQueue.length > 0 ? wordsById.get(sessionQueue[0]) || null : null;
+  const nextCard = sessionQueue.length > 1 ? wordsById.get(sessionQueue[1]) || null : null;
+
+  const currentExercise = useMemo(() => {
+    if (!currentCard) return null;
+    return createExercise(currentCard, words, studyMode, attemptTick);
+  }, [currentCard?.id, studyMode, attemptTick, words.length]);
 
   const masteredCount = useMemo(
-    () => words.filter((w) => (w.srsData?.reps || 0) >= 3 && (w.srsData?.stability || 0) >= 7).length,
-    [words]
+    () => words.filter((w) => isWordMastered(w, prefs.masteryTarget)).length,
+    [words, prefs.masteryTarget]
   );
 
   const filteredWords = useMemo(() => {
     const q = search.trim().toLowerCase();
     return scopedWords.filter((w) => {
+      const mastered = isWordMastered(w, prefs.masteryTarget);
       if (dictFilter === 'new' && (w.srsData?.reps || 0) > 0) return false;
-      if (
-        dictFilter === 'learning' &&
-        ((w.srsData?.reps || 0) === 0 || ((w.srsData?.reps || 0) >= 3 && (w.srsData?.stability || 0) >= 7))
-      ) {
+      if (dictFilter === 'learning' && ((w.srsData?.reps || 0) === 0 || mastered)) {
         return false;
       }
-      if (
-        dictFilter === 'mastered' &&
-        !((w.srsData?.reps || 0) >= 3 && (w.srsData?.stability || 0) >= 7)
-      ) {
+      if (dictFilter === 'mastered' && !mastered) {
         return false;
       }
       if (!q) return true;
@@ -133,7 +242,7 @@ export function App() {
         w.context?.sentence?.toLowerCase().includes(q)
       );
     });
-  }, [scopedWords, search, dictFilter]);
+  }, [scopedWords, search, dictFilter, prefs.masteryTarget]);
 
   const weekBars = useMemo(() => {
     const arr: Array<{ label: string; count: number; isToday: boolean }> = [];
@@ -152,15 +261,15 @@ export function App() {
 
   const maxWeekCount = Math.max(1, ...weekBars.map((b) => b.count));
 
-  async function syncReminderRemote(nextRem: ReminderSettings, nextStreak: number, nextDue: number) {
+  async function syncReminderRemote(nextRem: ReminderSettings, streakVal: number, dueCount: number) {
     const chatId = getTelegramUserId();
     if (!chatId) return;
     await updateReminderSubscription({
       chatId,
-      localHour: nextRem.localHour,
       enabled: nextRem.enabled,
-      streak: nextStreak,
-      dueCount: nextDue,
+      localHour: nextRem.localHour,
+      streak: streakVal,
+      dueCount,
       workerUrl: syncCfg.workerUrl,
     });
   }
@@ -170,7 +279,9 @@ export function App() {
     local: SavedWord[],
     workerUrl?: string,
     silent = false,
-    baseCfg?: SyncConfig
+    baseCfg?: SyncConfig,
+    activePrefs?: StudyPreferences,
+    activeStats?: StudyStats
   ) {
     const clean = code.replace(/\D/g, '').slice(0, 6);
     if (clean.length !== 6) {
@@ -190,6 +301,17 @@ export function App() {
       };
       setSyncCfg(nextCfg);
       await saveSyncConfig(nextCfg);
+
+      if (sessionQueue.length === 0 && res.words.length > 0) {
+        startSession(
+          'daily',
+          res.words,
+          activePrefs || prefs,
+          (activeStats || stats).reviewedToday,
+          sourceFilter
+        );
+      }
+
       if (!silent) {
         hapticSuccess();
         setStatusMsg(`Подключено! Слов в словаре: ${res.words.length}`);
@@ -208,7 +330,9 @@ export function App() {
     token: string,
     gistId: string | undefined,
     local: SavedWord[],
-    silent = false
+    silent = false,
+    activePrefs?: StudyPreferences,
+    activeStats?: StudyStats
   ) {
     if (!token.trim()) return;
     setIsSyncing(true);
@@ -224,6 +348,15 @@ export function App() {
       };
       setSyncCfg(nextCfg);
       await saveSyncConfig(nextCfg);
+      if (sessionQueue.length === 0 && res.words.length > 0) {
+        startSession(
+          'daily',
+          res.words,
+          activePrefs || prefs,
+          (activeStats || stats).reviewedToday,
+          sourceFilter
+        );
+      }
       if (!silent) {
         hapticSuccess();
         setStatusMsg(`Синхронизировано слов: ${res.words.length}`);
@@ -235,20 +368,112 @@ export function App() {
     }
   }
 
-  async function handleRate(rating: 'again' | 'good') {
+  async function updatePrefs(patch: Partial<StudyPreferences>) {
+    hapticTap();
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    await saveStudyPreferences(next);
+    if (patch.defaultMode) {
+      setStudyMode(patch.defaultMode);
+    }
+    if (patch.dailyGoal !== undefined || patch.pace !== undefined) {
+      startSession('daily', words, next, stats.reviewedToday, sourceFilter);
+    }
+  }
+
+  async function handleRate(rating: 'again' | 'good', kindUsed: ResolvedExerciseKind = 'cards') {
     if (!currentCard) return;
     if (rating === 'good') hapticSuccess();
     else hapticWarning();
 
-    const updated = reviewWord(currentCard, rating);
+    const updated = reviewWord(currentCard, rating, prefs);
     const nextWords = words.map((w) => (w.id === updated.id ? updated : w));
     setWords(nextWords);
     setRevealed(false);
     setDragX(0);
-    setSessionDoneCount((c) => c + 1);
+    setQuizChoice(null);
+    quizLockRef.current = false;
+    setAttemptTick((t) => t + 1);
+
+    const restQueue = sessionQueue.slice(1);
+    let xpGain = 0;
+    let nextCombo = combo;
+    let nextHearts = hearts;
+    let sessionCompleted = false;
+
+    if (rating === 'good') {
+      nextCombo = combo + 1;
+      setCombo(nextCombo);
+      xpGain = computeAnswerXp(kindUsed, nextCombo);
+
+      if (!unlimitedHearts && nextCombo > 0 && nextCombo % HEAL_STREAK_STEP === 0 && hearts < MAX_HEARTS) {
+        nextHearts = hearts + 1;
+        setHearts(nextHearts);
+      }
+
+      if (practiceKind === 'heal' && restQueue.length === 0) {
+        setHearts(MAX_HEARTS);
+        nextHearts = MAX_HEARTS;
+      }
+
+      sessionCompleted = restQueue.length === 0;
+      if (sessionCompleted && !unlimitedHearts && practiceKind !== 'heal') {
+        xpGain += nextHearts * 5;
+      }
+
+      setSessionDoneCount((c) => c + 1);
+      setSessionQueue(restQueue);
+      setSessionXp((x) => x + xpGain);
+
+      const mult = getComboMultiplier(nextCombo);
+      if (practiceKind === 'heal' && sessionCompleted) {
+        showBurst('❤️ Сердечки восстановлены!');
+      } else if (mult > 1) {
+        showBurst(`+${xpGain} XP · Комбо x${mult} 🔥`);
+      } else {
+        showBurst(`+${xpGain} XP`);
+      }
+    } else {
+      // Mistake: re-insert card 2 steps later in the active session
+      const insertAt = Math.min(restQueue.length, 2);
+      const nextQueue = [...restQueue];
+      nextQueue.splice(insertAt, 0, currentCard.id);
+      setSessionQueue(nextQueue);
+      nextCombo = 0;
+      setCombo(0);
+      if (!unlimitedHearts) {
+        nextHearts = Math.max(0, hearts - 1);
+        setHearts(nextHearts);
+      }
+      showBurst('Вернём через пару карточек ↺');
+    }
 
     await saveWordsToStorage(nextWords);
-    const nextStats = await recordStudyReview(stats);
+
+    const nextMasteredCount = nextWords.filter((w) => isWordMastered(w, prefs.masteryTarget)).length;
+    const tentativeStats: StudyStats = {
+      ...stats,
+      totalReviewed: (stats.totalReviewed || 0) + 1,
+      bestCombo: Math.max(stats.bestCombo || 0, nextCombo),
+    };
+    const unlockedNow = evaluateNewBadges({
+      words: nextWords,
+      stats: tentativeStats,
+      masteredCount: nextMasteredCount,
+      currentCombo: nextCombo,
+      heartsRemaining: nextHearts,
+      sessionCompleted,
+    });
+    if (unlockedNow.length > 0) {
+      setFreshBadges((prev) => Array.from(new Set([...prev, ...unlockedNow])));
+    }
+
+    const nextStats = await recordStudyReview(stats, {
+      xpEarned: xpGain,
+      combo: nextCombo,
+      bonusPerfectSession: sessionCompleted && !unlimitedHearts && nextHearts >= MAX_HEARTS && practiceKind !== 'heal',
+      newBadges: unlockedNow,
+    });
     setStats(nextStats);
 
     if (reminder.enabled) {
@@ -260,6 +485,18 @@ export function App() {
     } else if (syncCfg.githubToken && syncCfg.gistId) {
       runGistSync(syncCfg.githubToken, syncCfg.gistId, nextWords, true);
     }
+  }
+
+  function handleOptionSelect(opt: QuizOption, kindUsed: ResolvedExerciseKind) {
+    if (quizLockRef.current || quizChoice) return;
+    quizLockRef.current = true;
+    setQuizChoice(opt.id);
+    if (opt.isCorrect) hapticSuccess();
+    else hapticWarning();
+
+    setTimeout(() => {
+      handleRate(opt.isCorrect ? 'good' : 'again', kindUsed);
+    }, opt.isCorrect ? 520 : 900);
   }
 
   async function handleReminderToggle(enabled: boolean, hour: number) {
@@ -287,7 +524,8 @@ export function App() {
 
   function shareProgress() {
     hapticTap();
-    const text = `🔥 Стрик ${stats.streak || 1} дн. | Повторил ${stats.reviewedToday} слов сегодня (всего ${words.length}) с сериалов в @lyazgin_esl_bot!`;
+    const lvl = getLevelInfo(stats.xp || 0);
+    const text = `🔥 Стрик ${stats.streak || 1} дн. | Уровень ${lvl.level} (${lvl.title}) | Выучил ${masteredCount} слов с сериалов в @lyazgin_esl_bot!`;
     const shareUrl = `https://t.me/share/url?url=${encodeURIComponent('https://t.me/lyazgin_esl_bot')}&text=${encodeURIComponent(text)}`;
     const tg = (window as any).Telegram?.WebApp;
     if (tg?.openTelegramLink) tg.openTelegramLink(shareUrl);
@@ -298,15 +536,29 @@ export function App() {
     hapticTap();
     const next = words.filter((w) => w.id !== id);
     setWords(next);
+    setSessionQueue((q) => q.filter((item) => item !== id));
     await saveWordsToStorage(next);
   }
 
   const needsOnboarding = words.length === 0 && !syncCfg.syncCode && !syncCfg.githubToken;
-  const sessionTotal = sessionDoneCount + dueWords.length;
-  const sessionPct = sessionTotal > 0 ? Math.round((sessionDoneCount / sessionTotal) * 100) : 100;
+  const sessionPct =
+    sessionTotalCount > 0
+      ? Math.min(100, Math.round((sessionDoneCount / sessionTotalCount) * 100))
+      : 100;
+  const dailyGoalPct =
+    prefs.dailyGoal > 0
+      ? Math.min(100, Math.round((stats.reviewedToday / prefs.dailyGoal) * 100))
+      : 100;
 
+  const levelInfo = useMemo(() => getLevelInfo(stats.xp || 0), [stats.xp]);
   const goodStampOpacity = Math.min(1, Math.max(0, (dragX - 24) / 80));
   const againStampOpacity = Math.min(1, Math.max(0, (-dragX - 24) / 80));
+  const outOfHearts = !unlimitedHearts && hearts === 0 && currentCard !== null && practiceKind !== 'heal';
+
+  const cardFrontText =
+    currentCard && prefs.reverseCards ? currentCard.translation : currentCard?.word || '';
+  const cardBackText =
+    currentCard && prefs.reverseCards ? currentCard.word : currentCard?.translation || '';
 
   return (
     <div className="app">
@@ -314,9 +566,12 @@ export function App() {
         <div className="header-brand">
           <div className="brand-mark">E</div>
           <div>
-            <div className="header-title">Subtitle Learner</div>
+            <div className="header-title">
+              Ур. {levelInfo.level} · {levelInfo.title}
+            </div>
             <div className="header-sub">
-              Сегодня: {stats.reviewedToday} · Осталось: {dueWords.length}
+              Сегодня: {stats.reviewedToday}
+              {prefs.dailyGoal > 0 ? ` / ${prefs.dailyGoal}` : ''} · {stats.xp || 0} XP
             </div>
           </div>
         </div>
@@ -326,7 +581,12 @@ export function App() {
       {(tab === 'study' || tab === 'dictionary') && sources.length > 1 && (
         <GlassSelect
           value={sourceFilter}
-          onChange={setSourceFilter}
+          onChange={(val) => {
+            setSourceFilter(val);
+            if (tab === 'study') {
+              startSession('daily', words, prefs, stats.reviewedToday, val);
+            }
+          }}
           options={[
             { value: 'all', label: `Все сериалы и видео (${words.length})` },
             ...sources.map((src) => ({ value: src, label: src })),
@@ -336,27 +596,78 @@ export function App() {
 
       {tab === 'study' && (
         <div className="card-stage">
-          {!needsOnboarding && sessionTotal > 0 && (
-            <div className="progress-wrap" style={{ width: '100%' }}>
-              <div className="progress-meta">
-                <span>Прогресс сессии</span>
-                <span>
-                  {sessionDoneCount} / {sessionTotal}
-                </span>
+          {!needsOnboarding && (
+            <>
+              {/* Gamification HUD */}
+              <div className="hud-bar">
+                <div className="hearts-pill" title="Жизни за сессию (восстанавливаются каждые 5 правильных)">
+                  {unlimitedHearts
+                    ? '♾️ Без сердечек'
+                    : Array.from({ length: MAX_HEARTS }, (_, i) => (i < hearts ? '❤️' : '🤍')).join('')}
+                </div>
+                <div className="hud-badges">
+                  {combo >= 2 && <span className="combo-pill">🔥 x{combo}</span>}
+                  <span className="xp-pill">+{sessionXp} XP</span>
+                </div>
               </div>
-              <div className="progress-track">
-                <div className="progress-fill" style={{ width: `${sessionPct}%` }} />
+
+              {/* Exercise Mode Switcher */}
+              <div className="mode-bar">
+                {(
+                  [
+                    { id: 'mix', label: '⚡ Микс' },
+                    { id: 'cards', label: '🃏 Карты' },
+                    { id: 'quiz', label: '🎯 Тест' },
+                    { id: 'cloze', label: '🎬 Цитата' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`mode-tab ${studyMode === m.id ? 'active' : ''}`}
+                    onClick={() => {
+                      hapticTap();
+                      setStudyMode(m.id);
+                      setQuizChoice(null);
+                      setRevealed(false);
+                    }}
+                  >
+                    {m.label}
+                  </button>
+                ))}
               </div>
-            </div>
+
+              {sessionTotalCount > 0 && (
+                <div className="progress-wrap" style={{ width: '100%' }}>
+                  <div className="progress-meta">
+                    <span>
+                      {practiceKind === 'heal'
+                        ? 'Укрепление базы (❤️)'
+                        : practiceKind === 'hard'
+                          ? 'Сложные слова'
+                          : practiceKind === 'random'
+                            ? 'Свободный микс'
+                            : 'Прогресс сессии'}
+                    </span>
+                    <span>
+                      {sessionDoneCount} / {sessionTotalCount}
+                    </span>
+                  </div>
+                  <div className="progress-track">
+                    <div className="progress-fill" style={{ width: `${sessionPct}%` }} />
+                  </div>
+                </div>
+              )}
+
+              <div className="xp-burst">{xpBurstText}</div>
+            </>
           )}
 
           {needsOnboarding ? (
             <div className="glass-panel" style={{ width: '100%' }}>
-              <div style={{ fontSize: 20, fontWeight: 800 }}>
-                Подключи расширение за 10 сек
-              </div>
+              <div style={{ fontSize: 20, fontWeight: 800 }}>Подключи расширение за 10 сек</div>
               <div style={{ fontSize: 13, color: 'var(--hint)', lineHeight: 1.5 }}>
-                Открой расширение в Chrome → <b>Настройки</b> → нажми <b>«Получить новый 6-значный код»</b> и введи его здесь:
+                Открой расширение в Chrome → <b>Настройки</b> → <b>Создать код</b> или отсканируй QR-код, либо введи 6 цифр здесь:
               </div>
               <input
                 type="text"
@@ -379,100 +690,295 @@ export function App() {
                 <div style={{ fontSize: 13, color: 'var(--accent)', textAlign: 'center' }}>{statusMsg}</div>
               )}
             </div>
-          ) : currentCard ? (
-            <>
-              <div className="stack-container">
-                {nextCard && (
-                  <div className="swipe-card swipe-card--under">
-                    <div className="card-word">{nextCard.word}</div>
-                  </div>
-                )}
+          ) : outOfHearts ? (
+            <div className="glass-panel" style={{ width: '100%', textAlign: 'center', padding: 22 }}>
+              <div style={{ fontSize: 32 }}>💔</div>
+              <div style={{ fontSize: 19, fontWeight: 800 }}>Сердечки закончились!</div>
+              <div style={{ color: 'var(--hint)', fontSize: 13, lineHeight: 1.5 }}>
+                Ошибки — нормальный путь к запоминанию. Повтори 3 знакомых слова, чтобы восстановить жизни, или продолжай без ограничений:
+              </div>
+              <button
+                className="btn"
+                onClick={() =>
+                  startSession('heal', words, prefs, stats.reviewedToday, sourceFilter, { resetHearts: false })
+                }
+              >
+                ❤️ Укрепить базу (вернуть 5 ❤️)
+              </button>
+              <button
+                className="btn"
+                style={{ background: 'rgba(255,255,255,0.08)', boxShadow: 'none' }}
+                onClick={() => {
+                  hapticTap();
+                  setUnlimitedHearts(true);
+                }}
+              >
+                ♾️ Продолжить без сердечек
+              </button>
+            </div>
+          ) : currentCard && currentExercise ? (
+            currentExercise.kind === 'cards' ? (
+              <>
+                <div className="stack-container">
+                  {nextCard && (
+                    <div className="swipe-card swipe-card--under">
+                      <div className="card-word">
+                        {prefs.reverseCards ? nextCard.translation : nextCard.word}
+                      </div>
+                    </div>
+                  )}
 
-                <div
-                  className="swipe-card"
-                  style={{
-                    transform: `translateX(${dragX}px) rotate(${dragX * 0.045}deg)`,
-                    transition: startXRef.current === null ? 'transform 0.22s cubic-bezier(.2,.8,.2,1)' : 'none',
-                  }}
-                  onClick={() => {
-                    if (Math.abs(dragX) < 8) {
-                      hapticTap();
-                      setRevealed((r) => !r);
-                    }
-                  }}
-                  onPointerDown={(e) => {
-                    startXRef.current = e.clientX;
-                  }}
-                  onPointerMove={(e) => {
-                    if (startXRef.current !== null) {
-                      setDragX(e.clientX - startXRef.current);
-                    }
-                  }}
-                  onPointerUp={() => {
-                    if (dragX > 95) handleRate('good');
-                    else if (dragX < -95) handleRate('again');
-                    else setDragX(0);
-                    startXRef.current = null;
-                  }}
-                  onPointerCancel={() => {
-                    setDragX(0);
-                    startXRef.current = null;
-                  }}
-                >
-                  <div className="swipe-stamp swipe-stamp--good" style={{ opacity: goodStampOpacity }}>
-                    ЗНАЮ
-                  </div>
-                  <div className="swipe-stamp swipe-stamp--again" style={{ opacity: againStampOpacity }}>
-                    УЧИТЬ
-                  </div>
-
-                  <div>
-                    <div className="card-word-row">
-                      <div className="card-word">{currentCard.word}</div>
+                  <div
+                    className="swipe-card"
+                    style={{
+                      transform: `translateX(${dragX}px) rotate(${dragX * 0.045}deg)`,
+                      transition:
+                        startXRef.current === null ? 'transform 0.22s cubic-bezier(.2,.8,.2,1)' : 'none',
+                    }}
+                    onClick={() => {
+                      if (Math.abs(dragX) < 8) {
+                        hapticTap();
+                        setRevealed((r) => !r);
+                      }
+                    }}
+                    onPointerDown={(e) => {
+                      startXRef.current = e.clientX;
+                    }}
+                    onPointerMove={(e) => {
+                      if (startXRef.current !== null) {
+                        setDragX(e.clientX - startXRef.current);
+                      }
+                    }}
+                    onPointerUp={() => {
+                      if (dragX > 95) handleRate('good', 'cards');
+                      else if (dragX < -95) handleRate('again', 'cards');
+                      else setDragX(0);
+                      startXRef.current = null;
+                    }}
+                    onPointerCancel={() => {
+                      setDragX(0);
+                      startXRef.current = null;
+                    }}
+                  >
+                    <div className="swipe-stamp swipe-stamp--good" style={{ opacity: goodStampOpacity }}>
+                      ЗНАЮ
+                    </div>
+                    <div className="swipe-stamp swipe-stamp--again" style={{ opacity: againStampOpacity }}>
+                      УЧИТЬ
                     </div>
 
-                    {currentCard.context?.sentence && (
-                      <div className="card-context">«{currentCard.context.sentence}»</div>
-                    )}
+                    <div>
+                      <div className="mastery-row">
+                        <div className="mastery-dots" title="Прогресс до статуса «Выучено»">
+                          {Array.from({ length: prefs.masteryTarget }, (_, idx) => (
+                            <span
+                              key={idx}
+                              className={`mastery-dot ${idx < (currentCard.srsData?.reps || 0) ? 'filled' : ''}`}
+                            />
+                          ))}
+                        </div>
+                        <span className="interval-badge">
+                          След.: {getNextIntervalLabel(currentCard, prefs)}
+                        </span>
+                      </div>
 
-                    {revealed ? (
-                      <div className="card-translation">{currentCard.translation}</div>
-                    ) : (
-                      <div className="card-hint-reveal">👆 Нажми на карточку, чтобы увидеть перевод</div>
-                    )}
-                  </div>
+                      <div className="card-word-row">
+                        <div className="card-word">{cardFrontText}</div>
+                      </div>
 
-                  <div className="card-meta">
-                    <span>{getSourceName(currentCard)}</span>
-                    <span>Повторов: {currentCard.srsData?.reps || 0}</span>
+                      {!prefs.reverseCards && currentCard.context?.sentence && (
+                        <div className="card-context">«{currentCard.context.sentence}»</div>
+                      )}
+
+                      {revealed ? (
+                        <>
+                          <div className="card-translation">{cardBackText}</div>
+                          {prefs.reverseCards && currentCard.context?.sentence && (
+                            <div className="card-context" style={{ marginTop: 8 }}>
+                              «{currentCard.context.sentence}»
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <div className="card-hint-reveal">👆 Нажми на карточку, чтобы увидеть ответ</div>
+                      )}
+                    </div>
+
+                    <div className="card-meta">
+                      <span>{getSourceName(currentCard)}</span>
+                      <span>
+                        Шаг {Math.min(prefs.masteryTarget, currentCard.srsData?.reps || 0)}/{prefs.masteryTarget}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="card-actions">
-                <button className="btn btn-again" onClick={() => handleRate('again')}>
-                  👈 Не знаю
-                </button>
-                <button className="btn btn-good" onClick={() => handleRate('good')}>
-                  Знаю 👉
-                </button>
+                <div className="card-actions">
+                  <button className="btn btn-again" onClick={() => handleRate('again', 'cards')}>
+                    👈 Не знаю
+                  </button>
+                  <button className="btn btn-good" onClick={() => handleRate('good', 'cards')}>
+                    Знаю 👉 ({getNextIntervalLabel(currentCard, prefs)})
+                  </button>
+                </div>
+              </>
+            ) : (
+              /* Quiz or Movie-Context Cloze Exercise */
+              <div className="exercise-card">
+                <div>
+                  <div className="mastery-row">
+                    <div className="mastery-dots">
+                      {Array.from({ length: prefs.masteryTarget }, (_, idx) => (
+                        <span
+                          key={idx}
+                          className={`mastery-dot ${idx < (currentCard.srsData?.reps || 0) ? 'filled' : ''}`}
+                        />
+                      ))}
+                    </div>
+                    <span className="interval-badge">
+                      {currentExercise.kind === 'cloze' ? '🎬 Вставь в цитату' : '🎯 Выбери перевод'}
+                    </span>
+                  </div>
+
+                  {currentExercise.kind === 'cloze' ? (
+                    <>
+                      <div className="cloze-sentence">«{currentExercise.maskedSentence}»</div>
+                      <div style={{ fontSize: 13, color: 'var(--accent)', fontWeight: 600, marginTop: 8 }}>
+                        Подсказка: {currentCard.translation}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="card-word" style={{ fontSize: 26 }}>
+                        {currentCard.word}
+                      </div>
+                      {currentCard.context?.sentence && (
+                        <div className="card-context" style={{ marginTop: 8 }}>
+                          «{currentCard.context.sentence}»
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                <div className="quiz-options">
+                  {currentExercise.options?.map((opt) => {
+                    const isPicked = quizChoice === opt.id;
+                    const showOutcome = quizChoice !== null;
+                    let stateClass = '';
+                    if (showOutcome) {
+                      if (opt.isCorrect) stateClass = 'correct';
+                      else if (isPicked) stateClass = 'wrong';
+                    }
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={showOutcome}
+                        className={`quiz-option ${stateClass}`}
+                        onClick={() => handleOptionSelect(opt, currentExercise.kind)}
+                      >
+                        <span>{opt.text}</span>
+                        {showOutcome && opt.isCorrect && <span>✓</span>}
+                        {showOutcome && isPicked && !opt.isCorrect && <span>✕</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="card-meta">
+                  <span>{getSourceName(currentCard)}</span>
+                  <button
+                    type="button"
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: 'var(--hint)',
+                      fontSize: 12,
+                      cursor: 'pointer',
+                    }}
+                    disabled={quizChoice !== null}
+                    onClick={() => handleRate('again', currentExercise.kind)}
+                  >
+                    Не помню ↺
+                  </button>
+                </div>
               </div>
-            </>
+            )
           ) : (
-            <div className="glass-panel" style={{ width: '100%', textAlign: 'center', padding: 24 }}>
-              <div style={{ fontSize: 28 }}>🎉</div>
+            <div className="glass-panel" style={{ width: '100%', textAlign: 'center', padding: 22 }}>
+              <div style={{ fontSize: 30 }}>🎉</div>
               <div style={{ fontSize: 20, fontWeight: 800 }}>
-                {words.length === 0 ? 'Словарь пока пуст' : 'На сегодня всё повторено!'}
+                {words.length === 0 ? 'Словарь пока пуст' : 'Сессия завершена!'}
               </div>
               <div style={{ color: 'var(--hint)', fontSize: 13, lineHeight: 1.5 }}>
-                {words.length === 0
-                  ? 'Добавляй слова при просмотре сериалов в Chrome — они автоматически появятся здесь.'
-                  : `Отличная работа! Стрик: ${stats.streak} дн. · Повторено сегодня: ${stats.reviewedToday}`}
+                {words.length === 0 ? (
+                  'Добавляй слова при просмотре сериалов в Chrome — они автоматически появятся здесь.'
+                ) : (
+                  <>
+                    Сегодня: <b>{stats.reviewedToday}</b>
+                    {prefs.dailyGoal > 0 ? ` / ${prefs.dailyGoal}` : ''} · Заработано <b>+{sessionXp} XP</b>
+                    {!unlimitedHearts && hearts === MAX_HEARTS && sessionTotalCount > 0 && ' · Идеально 5/5 ❤️!'}
+                  </>
+                )}
               </div>
+
+              {freshBadges.length > 0 && (
+                <div
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: 12,
+                    background: 'rgba(34, 197, 94, 0.14)',
+                    border: '1px solid rgba(34, 197, 94, 0.35)',
+                    fontSize: 12,
+                    color: '#bbf7d0',
+                  }}
+                >
+                  🏆 Новый бейдж:{' '}
+                  {freshBadges
+                    .map((id) => BADGES.find((b) => b.id === id)?.title || id)
+                    .join(', ')}
+                </div>
+              )}
+
               {words.length > 0 && (
-                <button className="btn" onClick={shareProgress}>
-                  🚀 Поделиться прогрессом
-                </button>
+                <>
+                  <button className="btn" onClick={shareProgress}>
+                    🚀 Поделиться прогрессом
+                  </button>
+
+                  <div style={{ fontSize: 12, color: 'var(--hint)', marginTop: 4 }}>
+                    Свободная тренировка сверх плана:
+                  </div>
+                  <div className="free-practice-grid">
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ background: 'rgba(255,255,255,0.08)', boxShadow: 'none', padding: '10px 8px', fontSize: 13 }}
+                      onClick={() => startSession('hard', words, prefs, stats.reviewedToday, sourceFilter)}
+                    >
+                      🔥 Сложные
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ background: 'rgba(255,255,255,0.08)', boxShadow: 'none', padding: '10px 8px', fontSize: 13 }}
+                      onClick={() => startSession('random', words, prefs, stats.reviewedToday, sourceFilter)}
+                    >
+                      🎲 Случайные 10
+                    </button>
+                  </div>
+                  {dueWords.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ background: 'rgba(56,189,248,0.16)', border: '1px solid rgba(56,189,248,0.35)', boxShadow: 'none', padding: '10px', fontSize: 13 }}
+                      onClick={() => startSession('extra_due', words, prefs, stats.reviewedToday, sourceFilter)}
+                    >
+                      ⚡ Ещё {Math.min(10, dueWords.length)} по плану ({dueWords.length} ждут)
+                    </button>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -489,12 +995,14 @@ export function App() {
             style={{ marginBottom: 10 }}
           />
           <div className="chips">
-            {([
-              { id: 'all', label: `Все (${scopedWords.length})` },
-              { id: 'new', label: 'Новые' },
-              { id: 'learning', label: 'Учатся' },
-              { id: 'mastered', label: 'Выучены' },
-            ] as const).map((f) => (
+            {(
+              [
+                { id: 'all', label: `Все (${scopedWords.length})` },
+                { id: 'new', label: 'Новые' },
+                { id: 'learning', label: 'Учатся' },
+                { id: 'mastered', label: 'Выучены' },
+              ] as const
+            ).map((f) => (
               <button
                 key={f.id}
                 className={`chip ${dictFilter === f.id ? 'active' : ''}`}
@@ -509,51 +1017,86 @@ export function App() {
           </div>
 
           <div className="list">
-            {filteredWords.map((w) => (
-              <div key={w.id} className="word-row">
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 700, fontSize: 15 }}>
-                    {w.word} — <span style={{ color: 'var(--accent)' }}>{w.translation}</span>
-                  </div>
-                  {w.context?.sentence && (
-                    <div style={{ fontSize: 12, color: 'var(--hint)', marginTop: 4 }}>
-                      {w.context.sentence}
+            {filteredWords.map((w) => {
+              const step = Math.min(prefs.masteryTarget, w.srsData?.reps || 0);
+              return (
+                <div key={w.id} className="word-row">
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 700, fontSize: 15 }}>
+                      {w.word} — <span style={{ color: 'var(--accent)' }}>{w.translation}</span>
                     </div>
-                  )}
+                    {w.context?.sentence && (
+                      <div style={{ fontSize: 12, color: 'var(--hint)', marginTop: 4 }}>
+                        {w.context.sentence}
+                      </div>
+                    )}
+                    <div style={{ fontSize: 11, color: 'var(--hint)', marginTop: 4 }}>
+                      Прогресс: {step}/{prefs.masteryTarget} · {isWordMastered(w, prefs.masteryTarget) ? '✓ Выучено' : getSourceName(w)}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      className="speak-btn"
+                      style={{ padding: '5px 8px', fontSize: 12 }}
+                      onClick={() => handleDelete(w.id)}
+                    >
+                      ✕
+                    </button>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    className="speak-btn"
-                    style={{ padding: '5px 8px', fontSize: 12 }}
-                    onClick={() => handleDelete(w.id)}
-                  >
-                    ✕
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
 
       {tab === 'stats' && (
         <div className="list">
+          {/* Level & XP Card */}
+          <div className="level-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <div style={{ fontSize: 12, color: 'var(--hint)' }}>Уровень {levelInfo.level}</div>
+                <div style={{ fontSize: 18, fontWeight: 800 }}>{levelInfo.title}</div>
+              </div>
+              <div className="xp-pill" style={{ fontSize: 13 }}>
+                {stats.xp || 0} XP
+              </div>
+            </div>
+            <div className="progress-track">
+              <div className="progress-fill" style={{ width: `${levelInfo.progressPct}%` }} />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--hint)' }}>
+              <span>
+                До уровня {levelInfo.level + 1}: {levelInfo.xpForNext - levelInfo.xpInLevel} XP
+              </span>
+              <span>Лучшее комбо: 🔥 x{stats.bestCombo || 0}</span>
+            </div>
+          </div>
+
           <div className="stats-grid">
             <div className="stat-card">
-              <div className="stat-val" style={{ color: '#fbbf24' }}>🔥 {stats.streak}</div>
+              <div className="stat-val" style={{ color: '#fbbf24' }}>
+                🔥 {stats.streak}
+              </div>
               <div className="stat-lbl">Дней подряд</div>
             </div>
             <div className="stat-card">
-              <div className="stat-val" style={{ color: 'var(--accent)' }}>{stats.reviewedToday}</div>
-              <div className="stat-lbl">Повторено сегодня</div>
+              <div className="stat-val" style={{ color: 'var(--accent)' }}>
+                {stats.reviewedToday}
+                {prefs.dailyGoal > 0 ? `/${prefs.dailyGoal}` : ''}
+              </div>
+              <div className="stat-lbl">Цель сегодня ({dailyGoalPct}%)</div>
             </div>
             <div className="stat-card">
               <div className="stat-val">{words.length}</div>
               <div className="stat-lbl">Всего слов</div>
             </div>
             <div className="stat-card">
-              <div className="stat-val" style={{ color: 'var(--green)' }}>{masteredCount}</div>
-              <div className="stat-lbl">Уверенно выучено</div>
+              <div className="stat-val" style={{ color: 'var(--green)' }}>
+                {masteredCount}
+              </div>
+              <div className="stat-lbl">Выучено (≥{prefs.masteryTarget}×)</div>
             </div>
           </div>
 
@@ -573,6 +1116,27 @@ export function App() {
             </div>
           </div>
 
+          {/* Achievement Badges */}
+          <div className="glass-panel">
+            <div style={{ fontWeight: 700, fontSize: 15 }}>
+              Достижения ({(stats.badges || []).length}/{BADGES.length})
+            </div>
+            <div className="badges-grid">
+              {BADGES.map((b) => {
+                const unlocked = (stats.badges || []).includes(b.id);
+                return (
+                  <div key={b.id} className={`badge-card ${unlocked ? 'unlocked' : ''}`}>
+                    <span className="badge-icon">{b.icon}</span>
+                    <div>
+                      <div style={{ fontSize: 12.5, fontWeight: 700 }}>{b.title}</div>
+                      <div style={{ fontSize: 11, color: 'var(--hint)', lineHeight: 1.3 }}>{b.desc}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <button className="btn" onClick={shareProgress}>
             🚀 Поделиться прогрессом с друзьями
           </button>
@@ -581,6 +1145,88 @@ export function App() {
 
       {tab === 'settings' && (
         <div className="list">
+          {/* Learning Plan & Rules Customization */}
+          <div className="glass-panel">
+            <div style={{ fontWeight: 700, fontSize: 15 }}>План и правила обучения</div>
+            <div style={{ fontSize: 12, color: 'var(--hint)', lineHeight: 1.45 }}>
+              {PACE_META[prefs.pace].desc}
+            </div>
+
+            <div className="setting-row">
+              <span style={{ fontSize: 13.5, fontWeight: 600 }}>Темп повторений</span>
+              <GlassSelect
+                compact
+                value={prefs.pace}
+                onChange={(val) => {
+                  const p = val as PacePreset;
+                  updatePrefs({ pace: p, masteryTarget: PACE_META[p].defaultMastery });
+                }}
+                options={[
+                  { value: 'fast', label: 'Быстрый (3 дня)' },
+                  { value: 'standard', label: 'Классика (14 дн.)' },
+                  { value: 'long', label: 'Надолго (30 дн.)' },
+                ]}
+              />
+            </div>
+
+            <div className="setting-row">
+              <span style={{ fontSize: 13.5, fontWeight: 600 }}>Слов в день</span>
+              <GlassSelect
+                compact
+                value={String(prefs.dailyGoal)}
+                onChange={(val) => updatePrefs({ dailyGoal: Number(val) })}
+                options={[
+                  { value: '10', label: '10 слов' },
+                  { value: '15', label: '15 слов' },
+                  { value: '20', label: '20 слов' },
+                  { value: '30', label: '30 слов' },
+                  { value: '0', label: 'Без лимита' },
+                ]}
+              />
+            </div>
+
+            <div className="setting-row">
+              <span style={{ fontSize: 13.5, fontWeight: 600 }}>До «Выучено»</span>
+              <GlassSelect
+                compact
+                value={String(prefs.masteryTarget)}
+                onChange={(val) => updatePrefs({ masteryTarget: Number(val) })}
+                options={[
+                  { value: '3', label: '3 повторения' },
+                  { value: '4', label: '4 повторения' },
+                  { value: '5', label: '5 повторений' },
+                  { value: '6', label: '6 повторений' },
+                  { value: '7', label: '7 повторений' },
+                ]}
+              />
+            </div>
+
+            <div className="setting-row">
+              <span style={{ fontSize: 13.5, fontWeight: 600 }}>Режим по умолчанию</span>
+              <GlassSelect
+                compact
+                value={prefs.defaultMode}
+                onChange={(val) => updatePrefs({ defaultMode: val as StudyMode })}
+                options={[
+                  { value: 'mix', label: '⚡ Микс' },
+                  { value: 'cards', label: '🃏 Карточки' },
+                  { value: 'quiz', label: '🎯 Тест' },
+                  { value: 'cloze', label: '🎬 Цитата' },
+                ]}
+              />
+            </div>
+
+            <div className="setting-row">
+              <span style={{ fontSize: 13.5, fontWeight: 600 }}>Обратные карточки (RU → EN)</span>
+              <input
+                type="checkbox"
+                className="toggle"
+                checked={prefs.reverseCards}
+                onChange={(e) => updatePrefs({ reverseCards: e.target.checked })}
+              />
+            </div>
+          </div>
+
           {/* Daily Duolingo-style Reminders */}
           <div className="glass-panel">
             <div style={{ fontWeight: 700, fontSize: 15 }}>Ежедневные напоминания</div>
@@ -613,17 +1259,13 @@ export function App() {
               </div>
             )}
 
-            {reminderMsg && (
-              <div style={{ fontSize: 12, color: 'var(--accent)' }}>{reminderMsg}</div>
-            )}
+            {reminderMsg && <div style={{ fontSize: 12, color: 'var(--accent)' }}>{reminderMsg}</div>}
           </div>
 
           {/* 6-digit Sync */}
           <div className="glass-panel">
             <div style={{ fontWeight: 700, fontSize: 15 }}>Синхронизация с Chrome</div>
-            <div style={{ fontSize: 12, color: 'var(--hint)' }}>
-              6-значный код из настроек расширения:
-            </div>
+            <div style={{ fontSize: 12, color: 'var(--hint)' }}>6-значный код из настроек расширения:</div>
             <input
               type="text"
               inputMode="numeric"
@@ -641,9 +1283,7 @@ export function App() {
             >
               {isSyncing ? 'Синхронизация...' : 'Синхронизировать сейчас'}
             </button>
-            {statusMsg && (
-              <div style={{ fontSize: 12, color: 'var(--accent)' }}>{statusMsg}</div>
-            )}
+            {statusMsg && <div style={{ fontSize: 12, color: 'var(--accent)' }}>{statusMsg}</div>}
           </div>
 
           <details className="glass-panel">
@@ -679,7 +1319,7 @@ export function App() {
           }}
         >
           <span className="tab-icon">🃏</span>
-          <span>Учить ({dueWords.length})</span>
+          <span>Учить ({sessionQueue.length})</span>
         </button>
         <button
           className={`tab ${tab === 'dictionary' ? 'active' : ''}`}
