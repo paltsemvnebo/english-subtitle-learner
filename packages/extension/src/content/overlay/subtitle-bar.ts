@@ -10,10 +10,14 @@ export interface SubtitleBarOptions {
   onPhraseSelect?: (phrase: string, cue: SubtitleCue, rect: DOMRect) => void;
   onHoverChange?: (hovering: boolean) => void;
   onModeChange?: (mode: SubtitleDisplayMode) => void;
+  onNavigateCue?: (direction: -1 | 1) => void;
 }
 
 export class SubtitleBar {
   private bar: HTMLDivElement;
+  private contentEl: HTMLDivElement;
+  private prevBtn: HTMLButtonElement;
+  private nextBtn: HTMLButtonElement;
   private controls: HTMLDivElement;
   private pill: HTMLDivElement;
   private modeBtn: HTMLButtonElement;
@@ -28,6 +32,7 @@ export class SubtitleBar {
   private onPhraseSelect?: SubtitleBarOptions['onPhraseSelect'];
   private onHoverChange?: SubtitleBarOptions['onHoverChange'];
   private onModeChange?: SubtitleBarOptions['onModeChange'];
+  private onNavigateCue?: SubtitleBarOptions['onNavigateCue'];
   private justSelectedPhrase = false;
   private boundHandleFullscreen: () => void;
 
@@ -36,12 +41,40 @@ export class SubtitleBar {
     this.onPhraseSelect = options.onPhraseSelect;
     this.onHoverChange = options.onHoverChange;
     this.onModeChange = options.onModeChange;
+    this.onNavigateCue = options.onNavigateCue;
 
     this.bar = document.createElement('div');
     this.bar.className = 'esl-subtitle-bar hidden';
     this.bar.addEventListener('mouseup', (e) => this.handleMouseUp(e));
     this.bar.addEventListener('mouseenter', () => this.onHoverChange?.(true));
     this.bar.addEventListener('mouseleave', () => this.onHoverChange?.(false));
+
+    this.prevBtn = document.createElement('button');
+    this.prevBtn.type = 'button';
+    this.prevBtn.className = 'esl-nav-btn esl-nav-btn--prev';
+    this.prevBtn.textContent = '‹';
+    this.prevBtn.title = 'Предыдущий субтитр (←)';
+    this.prevBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onNavigateCue?.(-1);
+    });
+
+    this.contentEl = document.createElement('div');
+    this.contentEl.className = 'esl-subtitle-content';
+
+    this.nextBtn = document.createElement('button');
+    this.nextBtn.type = 'button';
+    this.nextBtn.className = 'esl-nav-btn esl-nav-btn--next';
+    this.nextBtn.textContent = '›';
+    this.nextBtn.title = 'Следующий субтитр (→)';
+    this.nextBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onNavigateCue?.(1);
+    });
+
+    this.bar.appendChild(this.prevBtn);
+    this.bar.appendChild(this.contentEl);
+    this.bar.appendChild(this.nextBtn);
 
     this.controls = document.createElement('div');
     this.controls.className = 'esl-controls-top-right';
@@ -77,7 +110,12 @@ export class SubtitleBar {
 
   attachToVideo(video: HTMLVideoElement): void {
     this.video = video;
+    this.setPaused(video.paused);
     this.mountToTarget();
+  }
+
+  setPaused(paused: boolean): void {
+    this.bar.classList.toggle('esl-paused', paused);
   }
 
   setMode(mode: SubtitleDisplayMode): void {
@@ -155,7 +193,7 @@ export class SubtitleBar {
 
     if (!showEn && !showRu) {
       this.bar.classList.add('hidden');
-      this.bar.innerHTML = '';
+      this.contentEl.innerHTML = '';
       return;
     }
 
@@ -173,12 +211,12 @@ export class SubtitleBar {
       html += `<div class="esl-subtitle-line--ru">${this.escapeHtml(cleanRu)}</div>`;
     }
 
-    this.bar.innerHTML = html;
+    this.contentEl.innerHTML = html;
     this.bar.classList.remove('hidden');
 
     if (showEn && this.currentEnCue) {
       const cueForClick = this.currentEnCue;
-      const wordEls = this.bar.querySelectorAll('.esl-subtitle-word');
+      const wordEls = this.contentEl.querySelectorAll('.esl-subtitle-word');
       wordEls.forEach((el) => {
         const w = el.getAttribute('data-word')?.toLowerCase();
         if (w && this.savedWords.has(w)) {
@@ -186,7 +224,7 @@ export class SubtitleBar {
         }
       });
 
-      highlighter.attachToContainer(this.bar, (word, el, event) => {
+      highlighter.attachToContainer(this.contentEl, (word, el, event) => {
         if (this.justSelectedPhrase) return;
         this.onWordClick(word, cueForClick, el, event);
       });

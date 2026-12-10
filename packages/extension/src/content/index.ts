@@ -149,6 +149,9 @@ function setupSubtitleBar(): void {
       }).catch(() => {});
       updateCurrentCueDisplay();
     },
+    onNavigateCue: (direction) => {
+      navigateCue(direction);
+    },
   });
   subtitleBar.setMode(currentMode);
   subtitleBar.setEnabled(currentSettings.ui.showSubtitleOverlay !== false);
@@ -510,6 +513,8 @@ function setupVideoTracking(video: HTMLVideoElement): void {
 
   video.addEventListener('timeupdate', updateCurrentCueDisplay);
   video.addEventListener('seeked', updateCurrentCueDisplay);
+  video.addEventListener('pause', () => subtitleBar?.setPaused(true));
+  video.addEventListener('play', () => subtitleBar?.setPaused(false));
 
   // Live DOM caption observer (YouTube .ytp-caption-segment + VideoJS/JWPlayer/Plyr)
   setupDOMCaptionObserver();
@@ -803,18 +808,24 @@ function setupKeyboardNavigation(): void {
       }
 
       const direction = e.key === 'ArrowLeft' ? -1 : 1;
-      const targetCue = findAdjacentCue(activeVideo.currentTime, direction);
-      if (!targetCue) return;
-
-      e.preventDefault();
-      e.stopPropagation();
-
-      // Seek slightly inside the cue so both frame and subtitle match cleanly
-      activeVideo.currentTime = Math.max(0, targetCue.startTime + 0.05);
-      updateCurrentCueDisplay();
+      if (navigateCue(direction)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
     },
     true
   );
+}
+
+function navigateCue(direction: -1 | 1): boolean {
+  if (!activeVideo || currentCues.length === 0) return false;
+  const targetCue = findAdjacentCue(activeVideo.currentTime, direction);
+  if (!targetCue) return false;
+
+  // Seek slightly inside the cue so both frame and subtitle match cleanly
+  activeVideo.currentTime = Math.max(0, targetCue.startTime + 0.05);
+  updateCurrentCueDisplay();
+  return true;
 }
 
 function findAdjacentCue(currentTime: number, direction: -1 | 1): SubtitleCue | null {
