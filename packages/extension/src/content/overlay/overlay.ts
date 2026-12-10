@@ -33,9 +33,12 @@ export interface WordTranslationData {
   definitions?: DictionaryDefinition[];
   contextSentence?: string;
   isSaved?: boolean;
+  aiExplanation?: string;
+  aiLoading?: boolean;
+  aiError?: string;
 }
 
-type OverlayCallback = (action: 'save' | 'copy' | 'close', word: string) => void;
+type OverlayCallback = (action: 'save' | 'copy' | 'explain' | 'close', word: string) => void;
 
 export class TranslationOverlay {
   private container: HTMLDivElement;
@@ -110,8 +113,18 @@ export class TranslationOverlay {
   }
 
   private render(data: WordTranslationData): void {
-    const { word, translation, definitions, contextSentence, isSaved } = data;
+    const {
+      word,
+      translation,
+      definitions,
+      contextSentence,
+      isSaved,
+      aiExplanation,
+      aiLoading,
+      aiError,
+    } = data;
     const theme = this.settings.ui.theme;
+    const hasOpenRouter = Boolean(this.settings.apiKeys?.openrouter?.trim());
 
     this.tooltip.classList.toggle('light', theme === 'light' ||
       (theme === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches));
@@ -148,6 +161,20 @@ export class TranslationOverlay {
       `;
     }
 
+    let aiHtml = '';
+    if (aiExplanation) {
+      aiHtml = `
+        <div class="esl-tooltip__ai-box">
+          <div class="esl-tooltip__ai-header">✨ Сленг и контекст</div>
+          <div class="esl-tooltip__ai-text">${this.escapeHtml(aiExplanation).replace(/\n/g, '<br>')}</div>
+        </div>
+      `;
+    } else if (aiError) {
+      aiHtml = `
+        <div class="esl-tooltip__ai-error">${this.escapeHtml(aiError)}</div>
+      `;
+    }
+
     this.tooltip.innerHTML = `
       <div class="esl-tooltip__header">
         <span class="esl-tooltip__word">${this.escapeHtml(word)}</span>
@@ -158,10 +185,16 @@ export class TranslationOverlay {
       <div class="esl-tooltip__translation">${this.escapeHtml(translation.translatedText)}</div>
       ${definitionsHtml}
       ${contextHtml}
+      ${aiHtml}
       <div class="esl-tooltip__actions">
         <button class="esl-btn esl-btn--primary esl-action-save" ${isSaved ? 'disabled' : ''}>
-          ${isSaved ? '✓ В словаре' : '+ Добавить в словарь'}
+          ${isSaved ? '✓ В словаре' : '+ В словарь'}
         </button>
+        ${hasOpenRouter && !aiExplanation ? `
+          <button class="esl-btn esl-btn--ai esl-action-ai" ${aiLoading ? 'disabled' : ''}>
+            ${aiLoading ? '✨ Думаю...' : '✨ Сленг'}
+          </button>
+        ` : ''}
         <button class="esl-btn esl-btn--secondary esl-action-copy">Копировать</button>
       </div>
     `;
@@ -170,6 +203,12 @@ export class TranslationOverlay {
     this.tooltip.querySelector('.esl-action-save')?.addEventListener('click', () => {
       if (!isSaved && this.onAction) {
         this.onAction('save', word);
+      }
+    });
+
+    this.tooltip.querySelector('.esl-action-ai')?.addEventListener('click', () => {
+      if (!aiLoading && this.onAction) {
+        this.onAction('explain', word);
       }
     });
 

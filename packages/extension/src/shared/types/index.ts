@@ -127,6 +127,7 @@ export interface ExtensionSettings {
     google?: string;
     yandex?: string;
     libretranslateUrl?: string; // self-hosted URL
+    openrouter?: string;
   };
   /** UI preferences */
   ui: {
@@ -152,6 +153,10 @@ export interface ExtensionSettings {
     subtitleOffset?: { x: number; y: number };
     /** Hide native player captions when custom ESL overlay is active */
     hideNativeSubtitles?: boolean;
+    /** OpenRouter model ID for slang/context AI breakdown */
+    openrouterModel?: string;
+    /** Hide first-run onboarding checklist */
+    onboardingDismissed?: boolean;
   };
   /** Site-specific settings */
   sites: Record<string, SiteSettings>;
@@ -193,6 +198,7 @@ export type MessageType =
   | 'SET_ACTIVE_TRACK'
   | 'TOGGLE_OVERLAY'
   | 'SET_SUBTITLE_MODE'
+  | 'EXPLAIN_WITH_AI'
   | 'SYNC_NOW'
   | 'PING';
 
@@ -264,6 +270,14 @@ export interface ToggleOverlayMessage extends BaseMessage<'TOGGLE_OVERLAY'> {
   payload: { enabled: boolean };
 }
 
+export interface ExplainWithAIMessage extends BaseMessage<'EXPLAIN_WITH_AI'> {
+  payload: {
+    text: string;
+    sentence?: string;
+    targetLang?: string;
+  };
+}
+
 export interface PingMessage extends BaseMessage<'PING'> {
   payload: { source: 'content' | 'popup' | 'options' };
 }
@@ -283,6 +297,7 @@ export type ExtensionMessage =
   | SettingsChangedMessage
   | SetActiveTrackMessage
   | ToggleOverlayMessage
+  | ExplainWithAIMessage
   | PingMessage
   | BaseMessage;
 

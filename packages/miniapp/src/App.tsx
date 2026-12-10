@@ -13,7 +13,7 @@ import {
 import { getDueWords, reviewWord } from './srs/sm2';
 import { syncWithGist } from './sync/gist';
 import { syncWithCloudflare, updateReminderSubscription } from './sync/cloudflare';
-import { getTelegramUserId, hapticSuccess, hapticTap, hapticWarning } from './utils/tg';
+import { getStartParamSyncCode, getTelegramUserId, hapticSuccess, hapticTap, hapticWarning } from './utils/tg';
 import { GlassSelect } from './components/GlassSelect';
 
 type Tab = 'study' | 'dictionary' | 'stats' | 'settings';
@@ -77,10 +77,13 @@ export function App() {
       setSyncCfg(loadedCfg);
       setStats(loadedStats);
       setReminder(loadedRem);
-      if (loadedCfg.syncCode) setCodeInput(loadedCfg.syncCode);
 
-      if (loadedCfg.syncCode) {
-        runCloudflareSync(loadedCfg.syncCode, loadedWords, loadedCfg.workerUrl, true);
+      const startCode = getStartParamSyncCode();
+      const effectiveCode = startCode || loadedCfg.syncCode;
+      if (effectiveCode) {
+        setCodeInput(effectiveCode);
+        const isFreshDeepLink = Boolean(startCode && startCode !== loadedCfg.syncCode);
+        runCloudflareSync(effectiveCode, loadedWords, loadedCfg.workerUrl, !isFreshDeepLink, loadedCfg);
       } else if (loadedCfg.githubToken) {
         runGistSync(loadedCfg.githubToken, loadedCfg.gistId, loadedWords, true);
       }
@@ -166,7 +169,8 @@ export function App() {
     code: string,
     local: SavedWord[],
     workerUrl?: string,
-    silent = false
+    silent = false,
+    baseCfg?: SyncConfig
   ) {
     const clean = code.replace(/\D/g, '').slice(0, 6);
     if (clean.length !== 6) {
@@ -179,7 +183,7 @@ export function App() {
       setWords(res.words);
       await saveWordsToStorage(res.words);
       const nextCfg: SyncConfig = {
-        ...syncCfg,
+        ...(baseCfg || syncCfg),
         syncCode: res.code,
         workerUrl,
         lastSyncedAt: Date.now(),

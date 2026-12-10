@@ -1,13 +1,36 @@
-/** Popup App Component */
+/** Popup App — iOS Glass UI matching Telegram Mini App */
 
-import { useState, useEffect, useCallback } from 'react';
-import type { SavedWord, ExtensionSettings, ExtensionMessage } from '../shared/types';
+import React, { useEffect, useState } from 'react';
+import type {
+  ExtensionMessage,
+  ExtensionSettings,
+  SavedWord,
+} from '../shared/types';
 import { syncWithGist } from '../shared/sync/gist';
+import { GlassSelect } from './components/GlassSelect';
+import { QrCodeSvg } from './components/QrCodeSvg';
 
 type Tab = 'dictionary' | 'translate' | 'settings';
+type SubtitleMode = 'dual' | 'en' | 'ru';
+
+const YOUTUBE_DEMO_URL = 'https://www.youtube.com/watch?v=eIho2S0ZahI';
+const BOT_BASE_URL = 'https://t.me/lyazgin_esl_bot';
+
+function buildTelegramDeepLink(syncCode?: string): string {
+  return syncCode ? `${BOT_BASE_URL}?startapp=${syncCode}` : BOT_BASE_URL;
+}
 
 interface WordWithMeta extends SavedWord {
   isSaved: boolean;
+}
+
+interface TabSubtitleStatus {
+  tabId?: number;
+  hasVideo: boolean;
+  tracks: Array<{ index: number; label: string; language?: string; cueCount: number }>;
+  activeTrackIndex: number;
+  overlayEnabled: boolean;
+  subtitleMode: SubtitleMode;
 }
 
 export function PopupApp() {
@@ -19,23 +42,29 @@ export function PopupApp() {
   const [isLoading, setIsLoading] = useState(true);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
+  const [toast, setToast] = useState('');
 
   // Translate tab state
   const [translateInput, setTranslateInput] = useState('');
-  const [translateResult, setTranslateResult] = useState<{ text: string; definitions?: any[] } | null>(null);
+  const [translateResult, setTranslateResult] = useState<{
+    text: string;
+    definitions?: any[];
+    aiExplanation?: string;
+    aiLoading?: boolean;
+    aiError?: string;
+  } | null>(null);
   const [isTranslating, setIsTranslating] = useState(false);
 
   // Active tab subtitle status
-  const [tabStatus, setTabStatus] = useState<{
-    tabId?: number;
-    tracks: Array<{ index: number; label: string; language: string; cueCount: number }>;
-    activeTrackIndex: number;
-    overlayEnabled: boolean;
-    subtitleMode: 'dual' | 'en' | 'ru';
-    hasVideo?: boolean;
-  } | null>(null);
+  const [tabStatus, setTabStatus] = useState<TabSubtitleStatus | null>(null);
 
-  // Load initial data
+  const showToast = (text: string) => {
+    setToast(text);
+    setTimeout(() => {
+      setToast((prev) => (prev === text ? '' : prev));
+    }, 2000);
+  };
+
   useEffect(() => {
     loadSettings();
     loadDictionary();
@@ -43,12 +72,27 @@ export function PopupApp() {
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'dictionary') {
-      loadDictionary();
-    }
-  }, [activeTab, page, searchQuery]);
+    loadDictionary();
+  }, [searchQuery, page]);
 
-  // Load settings
+  const sendMessage = (message: ExtensionMessage, tabId?: number): Promise<any> => {
+    return new Promise((resolve, reject) => {
+      const callback = (response: any) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+        } else {
+          resolve(response);
+        }
+      };
+
+      if (tabId) {
+        chrome.tabs.sendMessage(tabId, message, callback);
+      } else {
+        chrome.runtime.sendMessage(message, callback);
+      }
+    });
+  };
+
   const loadSettings = async () => {
     try {
       const response = await sendMessage({
@@ -59,12 +103,11 @@ export function PopupApp() {
       if (response?.settings) {
         setSettings(response.settings);
       }
-    } catch (e) {
-      console.error('Failed to load settings:', e);
+    } catch (error) {
+      console.error('[ESL Popup] Failed to load settings:', error);
     }
   };
 
-  // Load dictionary
   const loadDictionary = async () => {
     setIsLoading(true);
     try {
@@ -80,80 +123,77 @@ export function PopupApp() {
         if (page === 0) {
           setWords(newWords);
         } else {
-          setWords(prev => [...prev, ...newWords]);
+          setWords((prev) => [...prev, ...newWords]);
         }
-        setTotalWords(data.total ?? newWords.length);
-        setHasMore(newWords.length === 20);
+        setTotalWords(data.total || 0);
+        setHasMore(data.words.length === 20);
       }
-    } catch (e) {
-      console.error('Failed to load dictionary:', e);
+    } catch (error) {
+      console.error('[ESL Popup] Failed to load dictionary:', error);
     } finally {
       setIsLoading(false);
     }
   };
 
-  // Check current tab for subtitle status
   const checkActiveTab = async () => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab?.id) {
-      try {
-        const response = await sendMessage(
-          { type: 'GET_SUBTITLES', payload: { tabId: tab.id }, requestId: Date.now().toString(), timestamp: Date.now() },
-          tab.id
-        );
-        if (response && Array.isArray(response.tracks)) {
-          setTabStatus({
-            tabId: tab.id,
-            tracks: response.tracks,
-            activeTrackIndex: response.activeTrackIndex ?? 0,
-            overlayEnabled: response.overlayEnabled ?? true,
-            subtitleMode: response.subtitleMode || 'dual',
-            hasVideo: response.hasVideo,
-          });
-        }
-      } catch {
-        // Tab might not have content script
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.id || !tab.url || tab.url.startsWith('chrome://')) return;
+
+      const response = await sendMessage(
+        {
+          type: 'GET_SUBTITLES',
+          payload: { tabId: tab.id },
+          requestId: Date.now().toString(),
+          timestamp: Date.now(),
+        },
+        tab.id
+      );
+      if (response) {
+        setTabStatus({
+          tabId: tab.id,
+          hasVideo: !!response.hasVideo,
+          tracks: response.tracks || [],
+          activeTrackIndex: response.activeTrackIndex ?? 0,
+          overlayEnabled: response.overlayEnabled !== false,
+          subtitleMode: response.subtitleMode || 'dual',
+        });
       }
+    } catch {
+      // Content script might not be loaded on this page
     }
   };
 
-  // Send message to background
-  const sendMessage = (message: ExtensionMessage, tabId?: number): Promise<any> => {
-    return new Promise((resolve, reject) => {
-      if (tabId) {
-        chrome.tabs.sendMessage(tabId, message, (response) => {
-          if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
-          else resolve(response);
-        });
-      } else {
-        chrome.runtime.sendMessage(message, (response) => {
-          if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
-          else resolve(response);
-        });
-      }
-    });
-  };
-
-  // Handle word actions
   const handleWordClick = async (word: WordWithMeta) => {
-    // Could open details or copy
-    await copyToClipboard(word.word);
+    try {
+      await navigator.clipboard.writeText(`${word.word} — ${word.translation}`);
+      showToast('Скопировано в буфер');
+    } catch {
+      // Ignore clipboard failures
+    }
   };
 
   const handleDeleteWord = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     try {
-      await sendMessage({ type: 'DELETE_WORD', payload: { id }, requestId: Date.now().toString(), timestamp: Date.now() });
-      setWords(prev => prev.filter(w => w.id !== id));
-      setTotalWords(prev => prev - 1);
-    } catch (e) {
-      console.error('Delete failed:', e);
+      await sendMessage({
+        type: 'DELETE_WORD',
+        payload: { id },
+        requestId: Date.now().toString(),
+        timestamp: Date.now(),
+      });
+      setWords((prev) => prev.filter((w) => w.id !== id));
+      setTotalWords((prev) => Math.max(0, prev - 1));
+    } catch (error) {
+      console.error('[ESL Popup] Failed to delete word:', error);
     }
   };
 
   const handleTranslate = async () => {
     if (!translateInput.trim()) return;
     setIsTranslating(true);
+    setTranslateResult(null);
+
     try {
       const response = await sendMessage({
         type: 'TRANSLATE_WORD',
@@ -168,10 +208,37 @@ export function PopupApp() {
           definitions: data.definitions,
         });
       }
-    } catch (e) {
-      console.error('Translate failed:', e);
+    } catch (error) {
+      console.error('[ESL Popup] Translation failed:', error);
     } finally {
       setIsTranslating(false);
+    }
+  };
+
+  const handleExplainTranslateInput = async () => {
+    if (!translateInput.trim() || !translateResult || translateResult.aiLoading) return;
+    setTranslateResult((prev) => (prev ? { ...prev, aiLoading: true, aiError: undefined } : prev));
+    try {
+      const res = await sendMessage({
+        type: 'EXPLAIN_WITH_AI',
+        payload: {
+          text: translateInput.trim(),
+          targetLang: settings?.targetLanguage || 'ru',
+        },
+        requestId: Date.now().toString(),
+        timestamp: Date.now(),
+      });
+      if (res?.error) {
+        setTranslateResult((prev) => (prev ? { ...prev, aiLoading: false, aiError: res.error } : prev));
+      } else {
+        setTranslateResult((prev) =>
+          prev ? { ...prev, aiLoading: false, aiExplanation: res?.explanation || 'Нет ответа' } : prev
+        );
+      }
+    } catch (err: any) {
+      setTranslateResult((prev) =>
+        prev ? { ...prev, aiLoading: false, aiError: err?.message || 'Ошибка OpenRouter' } : prev
+      );
     }
   };
 
@@ -185,18 +252,21 @@ export function PopupApp() {
           translation: translateResult.text,
           context: {
             sentence: translateInput.trim(),
-            timestamp: Date.now(),
-            pageUrl: window.location.href,
+            timestamp: 0,
+            pageUrl: 'popup://translate',
+            mediaInfo: { title: 'Переводчик', source: 'popup' },
           },
         },
         requestId: Date.now().toString(),
         timestamp: Date.now(),
       });
-      // Refresh dictionary
+      setTranslateInput('');
+      setTranslateResult(null);
       setPage(0);
       loadDictionary();
-    } catch (e) {
-      console.error('Save failed:', e);
+      showToast('Добавлено в словарь');
+    } catch (error) {
+      console.error('[ESL Popup] Failed to save word:', error);
     }
   };
 
@@ -214,42 +284,56 @@ export function PopupApp() {
 
   const handleNestedSettingChange = async (parentKey: string, key: string, value: any) => {
     if (!settings) return;
+    const updatedParent = {
+      ...((settings as any)[parentKey] || {}),
+      [key]: value,
+    };
     const newSettings = {
       ...settings,
-      [parentKey]: { ...(settings[parentKey as keyof ExtensionSettings] as Record<string, any>), [key]: value },
+      [parentKey]: updatedParent,
     };
     setSettings(newSettings);
     await sendMessage({
       type: 'SETTINGS_CHANGED',
-      payload: { [parentKey]: newSettings[parentKey as keyof ExtensionSettings] },
+      payload: { [parentKey]: updatedParent },
       requestId: Date.now().toString(),
       timestamp: Date.now(),
     });
   };
 
-  const copyToClipboard = async (text: string) => {
-    await navigator.clipboard.writeText(text);
-    // Could show toast
-  };
-
   const formatTime = (timestamp: number) => {
-    const date = new Date(timestamp);
-    const now = new Date();
-    const diff = now.getTime() - date.getTime();
-
+    const diff = Date.now() - timestamp;
     if (diff < 60000) return 'только что';
-    if (diff < 3600000) return `${Math.floor(diff / 60000)}м назад`;
-    if (diff < 86400000) return `${Math.floor(diff / 3600000)}ч назад`;
-    if (diff < 604800000) return `${Math.floor(diff / 86400000)}д назад`;
-    return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+    if (diff < 3600000) return `${Math.floor(diff / 60000)} м назад`;
+    if (diff < 86400000) return `${Math.floor(diff / 3600000)} ч назад`;
+    return `${Math.floor(diff / 86400000)} д назад`;
   };
 
-  const getSourceLabel = (url: string) => {
+  const getWordSourceLabel = (word: WordWithMeta) => {
+    if (word.context.mediaInfo?.title) return word.context.mediaInfo.title;
     try {
-      const hostname = new URL(url).hostname.replace('www.', '');
-      return hostname;
+      return new URL(word.context.pageUrl).hostname.replace('www.', '');
     } catch {
-      return 'unknown';
+      return 'Видео';
+    }
+  };
+
+  const syncCode = settings?.sync?.config?.syncCode || '';
+  const telegramUrl = buildTelegramDeepLink(syncCode);
+
+  const setSubtitleMode = async (mode: SubtitleMode) => {
+    setTabStatus((prev) => (prev ? { ...prev, subtitleMode: mode } : prev));
+    await handleNestedSettingChange('ui', 'subtitleMode', mode);
+    if (tabStatus?.tabId) {
+      await sendMessage(
+        {
+          type: 'SET_SUBTITLE_MODE',
+          payload: { mode },
+          requestId: Date.now().toString(),
+          timestamp: Date.now(),
+        },
+        tabStatus.tabId
+      ).catch(() => {});
     }
   };
 
@@ -257,114 +341,143 @@ export function PopupApp() {
     <div className="popup-app">
       {/* Header */}
       <header className="popup-header">
-        <div className="popup-title">
+        <div className="popup-brand">
           <div className="popup-logo">E</div>
-          <span>English Subtitle Learner</span>
+          <div className="popup-brand-text">
+            <span className="popup-brand-title">English Subtitle</span>
+            <span className="popup-brand-sub">Смотри и запоминай</span>
+          </div>
         </div>
-        <div className="popup-status">
-          <span className={`status-dot ${words.length > 0 ? '' : 'inactive'}`}></span>
+        <div className="popup-status-pill" title={syncCode ? `Код синка: ${syncCode}` : 'Локальный словарь'}>
+          <span className={`status-dot ${syncCode ? '' : 'inactive'}`} />
           <span>{totalWords} слов</span>
         </div>
       </header>
 
-      {/* Subtitle Status Bar */}
-      {tabStatus && (
-        <div style={{ padding: '8px 14px', background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-            {tabStatus.tracks.length > 0 ? (
-              <select
-                className="select"
-                style={{ flex: 1, fontSize: '12px', padding: '4px 8px' }}
-                value={tabStatus.activeTrackIndex}
-                onChange={async (e) => {
-                  const index = Number(e.target.value);
-                  setTabStatus(prev => prev ? { ...prev, activeTrackIndex: index } : prev);
+      {/* Live Site Dashboard */}
+      <section className="site-dashboard">
+        {tabStatus && (tabStatus.tracks.length > 0 || tabStatus.hasVideo) ? (
+          <>
+            <div className="site-dashboard__row">
+              {tabStatus.tracks.length > 0 ? (
+                <GlassSelect
+                  value={String(tabStatus.activeTrackIndex)}
+                  options={tabStatus.tracks.map((t) => ({
+                    value: String(t.index),
+                    label: `${t.label} (${t.cueCount})`,
+                  }))}
+                  onChange={async (val) => {
+                    const index = Number(val);
+                    setTabStatus((prev) => (prev ? { ...prev, activeTrackIndex: index } : prev));
+                    if (tabStatus.tabId) {
+                      await sendMessage(
+                        {
+                          type: 'SET_ACTIVE_TRACK',
+                          payload: { index },
+                          requestId: Date.now().toString(),
+                          timestamp: Date.now(),
+                        },
+                        tabStatus.tabId
+                      ).catch(() => {});
+                    }
+                  }}
+                />
+              ) : (
+                <div className="site-dashboard__hint">
+                  Видео найдено — включи CC в плеере
+                </div>
+              )}
+
+              <button
+                type="button"
+                className={`pill-toggle ${tabStatus.overlayEnabled ? 'on' : ''}`}
+                onClick={async () => {
+                  const enabled = !tabStatus.overlayEnabled;
+                  setTabStatus((prev) => (prev ? { ...prev, overlayEnabled: enabled } : prev));
                   if (tabStatus.tabId) {
-                    await sendMessage({ type: 'SET_ACTIVE_TRACK', payload: { index }, requestId: Date.now().toString(), timestamp: Date.now() }, tabStatus.tabId).catch(() => {});
+                    await sendMessage(
+                      {
+                        type: 'TOGGLE_OVERLAY',
+                        payload: { enabled },
+                        requestId: Date.now().toString(),
+                        timestamp: Date.now(),
+                      },
+                      tabStatus.tabId
+                    ).catch(() => {});
                   }
                 }}
               >
-                {tabStatus.tracks.map((t) => (
-                  <option key={t.index} value={t.index}>
-                    {t.label} ({t.cueCount})
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span style={{ color: 'var(--text-muted)', flex: 1 }}>
-                {tabStatus.hasVideo
-                  ? 'Видео найдено. Включите субтитры (CC) в плеере'
-                  : 'На этой вкладке видео не обнаружено'}
-              </span>
-            )}
-            <button
-              className={`footer-btn ${tabStatus.overlayEnabled ? 'primary' : ''}`}
-              style={{ padding: '4px 8px', fontSize: '11px', flex: 'none' }}
-              onClick={async () => {
-                const enabled = !tabStatus.overlayEnabled;
-                setTabStatus(prev => prev ? { ...prev, overlayEnabled: enabled } : prev);
-                if (tabStatus.tabId) {
-                  await sendMessage({ type: 'TOGGLE_OVERLAY', payload: { enabled }, requestId: Date.now().toString(), timestamp: Date.now() }, tabStatus.tabId).catch(() => {});
-                }
-              }}
-            >
-              {tabStatus.overlayEnabled ? 'ВКЛ' : 'ВЫКЛ'}
-            </button>
-          </div>
-          {(tabStatus.tracks.length > 0 || tabStatus.hasVideo) && (
-            <div style={{ display: 'flex', gap: '4px' }}>
-              {([
-                { id: 'dual', label: 'EN + RU' },
-                { id: 'en', label: 'Только EN' },
-                { id: 'ru', label: 'Только RU' },
-              ] as const).map((m) => (
+                {tabStatus.overlayEnabled ? 'Субтитры ВКЛ' : 'ВЫКЛ'}
+              </button>
+            </div>
+
+            <div className="mode-pills">
+              {(
+                [
+                  { id: 'dual', label: 'EN + RU' },
+                  { id: 'en', label: 'Только EN' },
+                  { id: 'ru', label: 'Только RU' },
+                ] as const
+              ).map((m) => (
                 <button
                   key={m.id}
-                  className={`footer-btn ${tabStatus.subtitleMode === m.id ? 'primary' : ''}`}
-                  style={{ padding: '3px 6px', fontSize: '11px', flex: 1 }}
-                  onClick={async () => {
-                    setTabStatus(prev => prev ? { ...prev, subtitleMode: m.id } : prev);
-                    await handleNestedSettingChange('ui', 'subtitleMode', m.id);
-                    if (tabStatus.tabId) {
-                      await sendMessage({ type: 'SET_SUBTITLE_MODE', payload: { mode: m.id }, requestId: Date.now().toString(), timestamp: Date.now() }, tabStatus.tabId).catch(() => {});
-                    }
-                  }}
+                  type="button"
+                  className={`mode-pill ${tabStatus.subtitleMode === m.id ? 'active' : ''}`}
+                  onClick={() => setSubtitleMode(m.id)}
                 >
                   {m.label}
                 </button>
               ))}
             </div>
-          )}
-        </div>
-      )}
+          </>
+        ) : (
+          <div className="site-dashboard__row">
+            <span className="site-dashboard__hint">
+              Открой YouTube или сериал с субтитрами
+            </span>
+            <button
+              type="button"
+              className="mini-link-btn"
+              onClick={() => chrome.tabs.create({ url: YOUTUBE_DEMO_URL })}
+            >
+              Тест на YouTube →
+            </button>
+          </div>
+        )}
+      </section>
 
-      {/* Tabs */}
-      <nav className="popup-tabs" role="tablist">
-        <button
-          role="tab"
-          className={`tab-btn ${activeTab === 'dictionary' ? 'active' : ''}`}
-          onClick={() => { setActiveTab('dictionary'); setPage(0); }}
-          aria-selected={activeTab === 'dictionary'}
-        >
-          Словарь ({totalWords})
-        </button>
-        <button
-          role="tab"
-          className={`tab-btn ${activeTab === 'translate' ? 'active' : ''}`}
-          onClick={() => setActiveTab('translate')}
-          aria-selected={activeTab === 'translate'}
-        >
-          Перевод
-        </button>
-        <button
-          role="tab"
-          className={`tab-btn ${activeTab === 'settings' ? 'active' : ''}`}
-          onClick={() => setActiveTab('settings')}
-          aria-selected={activeTab === 'settings'}
-        >
-          Настройки
-        </button>
-      </nav>
+      {/* Segmented Tabs */}
+      <div className="popup-tabs-wrap">
+        <nav className="popup-tabs" role="tablist">
+          <button
+            role="tab"
+            className={`tab-btn ${activeTab === 'dictionary' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('dictionary');
+              setPage(0);
+            }}
+            aria-selected={activeTab === 'dictionary'}
+          >
+            Словарь ({totalWords})
+          </button>
+          <button
+            role="tab"
+            className={`tab-btn ${activeTab === 'translate' ? 'active' : ''}`}
+            onClick={() => setActiveTab('translate')}
+            aria-selected={activeTab === 'translate'}
+          >
+            Перевод
+          </button>
+          <button
+            role="tab"
+            className={`tab-btn ${activeTab === 'settings' ? 'active' : ''}`}
+            onClick={() => setActiveTab('settings')}
+            aria-selected={activeTab === 'settings'}
+          >
+            Настройки
+          </button>
+        </nav>
+      </div>
 
       {/* Content */}
       <main className="popup-content">
@@ -381,7 +494,12 @@ export function PopupApp() {
             onWordClick={handleWordClick}
             onDeleteWord={handleDeleteWord}
             formatTime={formatTime}
-            getSourceLabel={getSourceLabel}
+            getWordSourceLabel={getWordSourceLabel}
+            showOnboarding={!settings?.ui?.onboardingDismissed && (totalWords === 0 || !syncCode)}
+            hasVideo={!!tabStatus?.hasVideo}
+            hasSyncCode={!!syncCode}
+            onDismissOnboarding={() => handleNestedSettingChange('ui', 'onboardingDismissed', true)}
+            onGoToSync={() => setActiveTab('settings')}
           />
         )}
 
@@ -391,7 +509,9 @@ export function PopupApp() {
             setTranslateInput={setTranslateInput}
             translateResult={translateResult}
             isTranslating={isTranslating}
+            hasOpenRouter={!!settings?.apiKeys?.openrouter?.trim()}
             onTranslate={handleTranslate}
+            onExplainAI={handleExplainTranslateInput}
             onAddToDictionary={handleAddToDictionary}
           />
         )}
@@ -401,29 +521,34 @@ export function PopupApp() {
             settings={settings}
             onSettingChange={handleSettingChange}
             onNestedSettingChange={handleNestedSettingChange}
+            onSubtitleModeChange={setSubtitleMode}
             onDictionarySynced={() => {
               setPage(0);
               loadDictionary();
             }}
+            showToast={showToast}
           />
         )}
       </main>
 
-      {/* Footer */}
+      {toast && <div className="popup-toast">{toast}</div>}
+
+      {/* Sticky Footer */}
       <footer className="popup-footer">
         <button
-          className="footer-btn primary"
+          type="button"
+          className="btn primary"
           style={{ width: '100%' }}
-          onClick={() => chrome.tabs.create({ url: 'https://t.me/lyazgin_esl_bot' })}
+          onClick={() => chrome.tabs.create({ url: telegramUrl })}
         >
-          Открыть тренажёр в Telegram (@lyazgin_esl_bot)
+          {syncCode ? 'Открыть тренажёр в 1 клик (@lyazgin_esl_bot)' : 'Открыть тренажёр в Telegram'}
         </button>
       </footer>
     </div>
   );
 }
 
-// Dictionary Tab Component
+// Dictionary Tab
 function DictionaryTab({
   words,
   totalWords,
@@ -436,115 +561,184 @@ function DictionaryTab({
   onWordClick,
   onDeleteWord,
   formatTime,
-  getSourceLabel,
+  getWordSourceLabel,
+  showOnboarding,
+  hasVideo,
+  hasSyncCode,
+  onDismissOnboarding,
+  onGoToSync,
 }: any) {
-  if (totalWords === 0) {
-    return (
-      <div className="empty-state">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-          <path d="M19 21V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5m-4 0h4"/>
-        </svg>
-        <p>Словарь пуст. Начни добавлять слова из субтитров или вкладки «Перевод».</p>
-      </div>
-    );
-  }
-
   return (
     <div>
-      <div className="dict-stats">
-        <div className="stat-item">
-          <div className="stat-value">{totalWords}</div>
-          <div className="stat-label">Всего слов</div>
-        </div>
-        <div className="stat-item">
-          <div className="stat-value">{words.filter((w: any) => w.srsData?.state === 0).length}</div>
-          <div className="stat-label">Новые</div>
-        </div>
-        <div className="stat-item">
-          <div className="stat-value">{words.filter((w: any) => w.srsData && w.srsData.state === 2).length}</div>
-          <div className="stat-label">На повторении</div>
-        </div>
-      </div>
-
-      <div className="search-box">
-        <svg className="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <circle cx="11" cy="11" r="8"/>
-          <path d="m21 21-4.35-4.35"/>
-        </svg>
-        <input
-          type="text"
-          className="search-input"
-          placeholder="Поиск по словам, переводам, контексту..."
-          value={searchQuery}
-          onChange={(e) => { setSearchQuery(e.target.value); setPage(0); }}
-        />
-      </div>
-
-      <div className="word-list">
-        {words.map((word: any) => (
-          <div key={word.id} className={`word-item ${word.isSaved ? 'saved' : ''}`} onClick={() => onWordClick(word)}>
-            <div className="word-info">
-              <div className="word-text">{word.word}</div>
-              <div className="word-translation">{word.translation}</div>
-              <div className="word-meta">
-                <span className="word-source">{getSourceLabel(word.context.pageUrl)}</span>
-                <span className="word-time">{formatTime(word.createdAt)}</span>
+      {showOnboarding && (
+        <div className="onboarding-card">
+          <div className="onboarding-header">
+            <span className="onboarding-title">Быстрый старт за 30 секунд</span>
+            <button
+              type="button"
+              className="onboarding-close"
+              onClick={onDismissOnboarding}
+              title="Скрыть подсказку"
+            >
+              ×
+            </button>
+          </div>
+          <div className="onboarding-steps">
+            <div className="onboarding-step">
+              <div className="onboarding-step-left">
+                <span className={`step-num ${hasVideo ? 'done' : ''}`}>{hasVideo ? '✓' : '1'}</span>
+                <span>Открой YouTube или сериал с субтитрами</span>
+              </div>
+              {!hasVideo && (
+                <button
+                  type="button"
+                  className="mini-link-btn"
+                  onClick={() => chrome.tabs.create({ url: YOUTUBE_DEMO_URL })}
+                >
+                  YouTube →
+                </button>
+              )}
+            </div>
+            <div className="onboarding-step">
+              <div className="onboarding-step-left">
+                <span className={`step-num ${totalWords > 0 ? 'done' : ''}`}>{totalWords > 0 ? '✓' : '2'}</span>
+                <span>Наведи на слово или протяни фразу и сохрани</span>
               </div>
             </div>
-            <div className="word-actions">
-              <button
-                className="icon-btn"
-                onClick={(e) => onDeleteWord(word.id, e)}
-                title="Удалить"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <polyline points="3 6 5 6 21 6"/>
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-                </svg>
-              </button>
+            <div className="onboarding-step">
+              <div className="onboarding-step-left">
+                <span className={`step-num ${hasSyncCode ? 'done' : ''}`}>{hasSyncCode ? '✓' : '3'}</span>
+                <span>Привяжи Telegram-бот в 1 клик (QR / код)</span>
+              </div>
+              {!hasSyncCode && (
+                <button type="button" className="mini-link-btn" onClick={onGoToSync}>
+                  Подключить →
+                </button>
+              )}
             </div>
           </div>
-        ))}
-        {hasMore && (
-          <button
-            className="word-item"
-            style={{ justifyContent: 'center', color: 'var(--primary)' }}
-            onClick={() => setPage((p: number) => p + 1)}
-            disabled={isLoading}
-          >
-            {isLoading ? 'Загрузка...' : 'Загрузить ещё'}
-          </button>
-        )}
-        {isLoading && page === 0 && (
-          <div className="word-item" style={{ justifyContent: 'center', color: 'var(--text-muted)' }}>
-            Загрузка...
+        </div>
+      )}
+
+      {totalWords === 0 && !searchQuery ? (
+        <div className="empty-state">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ opacity: 0.6 }}>
+            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+          </svg>
+          <p>
+            Словарь пока пуст. Кликай по словам прямо в субтитрах видео или добавляй фразы во вкладке «Перевод».
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="dict-stats">
+            <div className="stat-item">
+              <div className="stat-value">{totalWords}</div>
+              <div className="stat-label">Всего слов</div>
+            </div>
+            <div className="stat-item">
+              <div className="stat-value">{words.filter((w: any) => !w.srsData || w.srsData.state === 0).length}</div>
+              <div className="stat-label">Новые</div>
+            </div>
+            <div className="stat-item">
+              <div className="stat-value">{words.filter((w: any) => w.srsData && w.srsData.state >= 2).length}</div>
+              <div className="stat-label">На повторении</div>
+            </div>
           </div>
-        )}
-      </div>
+
+          <div className="search-box">
+            <svg className="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.35-4.35" />
+            </svg>
+            <input
+              type="text"
+              className="search-input"
+              placeholder="Поиск по словам и контексту..."
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(0);
+              }}
+            />
+          </div>
+
+          <div className="word-list">
+            {words.map((word: WordWithMeta) => (
+              <div key={word.id} className="word-item" onClick={() => onWordClick(word)}>
+                <div className="word-info">
+                  <div className="word-text">{word.word}</div>
+                  <div className="word-translation">{word.translation}</div>
+                  <div className="word-meta">
+                    <span className="word-source">{getWordSourceLabel(word)}</span>
+                    <span>{formatTime(word.createdAt)}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={(e) => onDeleteWord(word.id, e)}
+                  title="Удалить"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <polyline points="3 6 5 6 21 6" />
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                  </svg>
+                </button>
+              </div>
+            ))}
+
+            {hasMore && (
+              <button
+                type="button"
+                className="btn"
+                style={{ width: '100%' }}
+                onClick={() => setPage((p: number) => p + 1)}
+                disabled={isLoading}
+              >
+                {isLoading ? 'Загрузка...' : 'Загрузить ещё'}
+              </button>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-// Translate Tab Component
+// Translate Tab
 function TranslateTab({
   translateInput,
   setTranslateInput,
   translateResult,
   isTranslating,
+  hasOpenRouter,
   onTranslate,
+  onExplainAI,
   onAddToDictionary,
 }: any) {
   return (
     <div className="translate-box">
       <textarea
         className="translate-input"
-        placeholder="Введите слово или фразу для перевода..."
+        placeholder="Введи слово, сленг или фразу для перевода..."
         value={translateInput}
         onChange={(e) => setTranslateInput(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); onTranslate(); } }}
-        rows={4}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            onTranslate();
+          }
+        }}
+        rows={3}
       />
-      <button className="translate-btn" onClick={onTranslate} disabled={isTranslating || !translateInput.trim()}>
+      <button
+        type="button"
+        className="btn primary"
+        style={{ width: '100%' }}
+        onClick={onTranslate}
+        disabled={isTranslating || !translateInput.trim()}
+      >
         {isTranslating ? 'Перевожу...' : 'Перевести'}
       </button>
 
@@ -562,13 +756,40 @@ function TranslateTab({
                 ))}
               </div>
             )}
-            <button
-              className="footer-btn primary"
-              style={{ marginTop: '12px', width: '100%' }}
-              onClick={onAddToDictionary}
-            >
-              + Добавить в словарь
-            </button>
+
+            {translateResult.aiExplanation && (
+              <div className="ai-explain-box">
+                <div className="ai-explain-title">✨ Разбор сленга и оттенков</div>
+                <div>{translateResult.aiExplanation}</div>
+              </div>
+            )}
+
+            {translateResult.aiError && (
+              <div className="ai-explain-box" style={{ borderColor: 'rgba(244,63,94,0.4)', color: '#fda4af' }}>
+                {translateResult.aiError}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+              <button
+                type="button"
+                className="btn primary"
+                style={{ flex: 1 }}
+                onClick={onAddToDictionary}
+              >
+                + В словарь
+              </button>
+              {hasOpenRouter && !translateResult.aiExplanation && (
+                <button
+                  type="button"
+                  className="btn ai"
+                  onClick={onExplainAI}
+                  disabled={translateResult.aiLoading}
+                >
+                  {translateResult.aiLoading ? '✨ Думаю...' : '✨ Сленг'}
+                </button>
+              )}
+            </div>
           </>
         ) : (
           <p>Перевод появится здесь</p>
@@ -578,20 +799,26 @@ function TranslateTab({
   );
 }
 
-// Settings Tab Component
+// Settings Tab
 function SettingsTab({
   settings,
   onSettingChange,
   onNestedSettingChange,
+  onSubtitleModeChange,
   onDictionarySynced,
+  showToast,
 }: any) {
   const [syncMsg, setSyncMsg] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [restoreCode, setRestoreCode] = useState('');
+  const [showQr, setShowQr] = useState(false);
 
-  if (!settings) return <div>Загрузка настроек...</div>;
+  if (!settings) return <div style={{ color: 'var(--text-muted)' }}>Загрузка настроек...</div>;
 
   const syncCode = settings.sync?.config?.syncCode || '';
+  const telegramDeepLink = buildTelegramDeepLink(syncCode);
+  const previewMode: SubtitleMode = settings.ui?.subtitleMode || 'dual';
+  const previewScale: number = settings.ui?.subtitleScale ?? 1;
 
   const handleCloudflareSync = async (codeOverride?: string) => {
     const codeToUse = typeof codeOverride === 'string' ? codeOverride : syncCode;
@@ -629,63 +856,84 @@ function SettingsTab({
 
   return (
     <div>
-      {/* Primary Telegram 6-digit Sync Card */}
+      {/* Telegram 1-Click Sync + QR */}
       <div className="settings-section">
         <span className="settings-label">Синхронизация с Telegram</span>
-        <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--bg-secondary)', border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <div className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-            Введи этот 6-значный код в боте <b>@lyazgin_esl_bot</b> или на другом компьютере, чтобы синхронизировать словарь.
+            Подключи <b>@lyazgin_esl_bot</b> в 1 клик, по QR с телефона или через 6-значный код.
           </div>
 
           {syncCode ? (
             <>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg)', border: '1px solid var(--primary)' }}>
-                <span style={{ fontSize: '20px', fontWeight: 800, letterSpacing: '4px', color: 'var(--primary)' }}>
-                  {syncCode}
-                </span>
+              <div className="sync-code-box">
+                <span className="sync-code-digits">{syncCode}</span>
                 <button
-                  className="footer-btn"
-                  style={{ flex: 'none', padding: '4px 10px', fontSize: '12px' }}
+                  type="button"
+                  className="btn"
+                  style={{ padding: '5px 10px', fontSize: '11.5px' }}
                   onClick={() => {
                     navigator.clipboard.writeText(syncCode);
-                    setSyncMsg('Код скопирован!');
+                    showToast('Код скопирован');
                   }}
                 >
                   Копировать
                 </button>
               </div>
+
+              <button
+                type="button"
+                className="btn primary"
+                style={{ width: '100%' }}
+                onClick={() => chrome.tabs.create({ url: telegramDeepLink })}
+              >
+                Подключить Telegram в 1 клик
+              </button>
+
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
-                  className="footer-btn primary"
+                  type="button"
+                  className="btn"
                   style={{ flex: 1 }}
                   disabled={syncing}
                   onClick={() => handleCloudflareSync()}
                 >
-                  {syncing ? 'Синхронизация...' : 'Синхронизировать'}
+                  {syncing ? 'Синхронизация...' : 'Обновить синк'}
                 </button>
                 <button
-                  className="footer-btn"
-                  style={{ flex: 'none' }}
-                  onClick={() => chrome.tabs.create({ url: 'https://t.me/lyazgin_esl_bot' })}
+                  type="button"
+                  className="btn"
+                  style={{ flex: 1 }}
+                  onClick={() => setShowQr((v) => !v)}
                 >
-                  Открыть бота
+                  {showQr ? 'Скрыть QR' : 'QR для телефона'}
                 </button>
               </div>
+
+              {showQr && (
+                <div className="qr-wrap">
+                  <QrCodeSvg value={telegramDeepLink} size={146} />
+                  <div className="qr-caption">
+                    Наведи камеру телефона — Mini App сразу подхватит код {syncCode}
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             <>
               <button
-                className="footer-btn primary"
+                type="button"
+                className="btn primary"
                 style={{ width: '100%' }}
                 disabled={syncing}
                 onClick={() => handleCloudflareSync('')}
               >
-                {syncing ? 'Создаю код...' : 'Получить новый 6-значный код'}
+                {syncing ? 'Создаю код...' : 'Создать код и подключить Telegram'}
               </button>
               <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                 <input
                   type="text"
-                  className="select"
+                  className="glass-input"
                   style={{ flex: 1 }}
                   placeholder="Уже есть код? (6 цифр)"
                   maxLength={6}
@@ -693,8 +941,8 @@ function SettingsTab({
                   onChange={(e) => setRestoreCode(e.target.value.replace(/\D/g, ''))}
                 />
                 <button
-                  className="footer-btn"
-                  style={{ flex: 'none', padding: '6px 10px' }}
+                  type="button"
+                  className="btn"
                   disabled={syncing || restoreCode.length !== 6}
                   onClick={() => handleCloudflareSync(restoreCode)}
                 >
@@ -712,100 +960,192 @@ function SettingsTab({
         </div>
       </div>
 
-      {/* Essential User Preferences */}
+      {/* Live Subtitle Preview & Appearance */}
       <div className="settings-section">
-        <span className="settings-label">Основное</span>
-        <div className="settings-row">
-          <div className="settings-info">
-            <span className="settings-name">Язык перевода</span>
-            <span className="settings-desc">На какой язык переводить слова</span>
+        <span className="settings-label">Вид субтитров и превью</span>
+        <div className="live-preview-stage">
+          <span className="live-preview-badge">Live превью · {Math.round(previewScale * 100)}%</span>
+          <div className="live-preview-bar" style={{ transform: `scale(${Math.min(1.25, Math.max(0.75, previewScale))})` }}>
+            {previewMode !== 'ru' && <div className="live-preview-en">It&apos;s gonna be legendary!</div>}
+            {previewMode !== 'en' && <div className="live-preview-ru">Это будет легендарно!</div>}
           </div>
-          <select
-            className="select"
-            value={settings.targetLanguage}
-            onChange={(e) => onSettingChange('targetLanguage', e.target.value)}
-          >
-            <option value="ru">Русский</option>
-            <option value="en">English</option>
-            <option value="es">Español</option>
-            <option value="de">Deutsch</option>
-            <option value="fr">Français</option>
-          </select>
         </div>
-        <div className="settings-row">
-          <div className="settings-info">
-            <span className="settings-name">Пауза при наведении</span>
-            <span className="settings-desc">Останавливать кадр, когда курсор на субтитрах</span>
+
+        <div className="settings-group">
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">Масштаб субтитров</span>
+              <span className="settings-desc">{Math.round(previewScale * 100)}% от базового</span>
+            </div>
+            <input
+              type="range"
+              className="range-slider"
+              min="0.75"
+              max="1.5"
+              step="0.05"
+              value={previewScale}
+              onChange={(e) => onNestedSettingChange('ui', 'subtitleScale', Number(e.target.value))}
+            />
           </div>
-          <input
-            type="checkbox"
-            className="toggle"
-            checked={settings.ui.pauseOnHover ?? true}
-            onChange={(e) => onNestedSettingChange('ui', 'pauseOnHover', e.target.checked)}
-          />
-        </div>
-        <div className="settings-row">
-          <div className="settings-info">
-            <span className="settings-name">Автопауза по клику</span>
-            <span className="settings-desc">Ставить видео на паузу при клике на слово</span>
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">Режим субтитров</span>
+            </div>
+            <GlassSelect
+              compact
+              value={previewMode}
+              options={[
+                { value: 'dual', label: 'EN + RU' },
+                { value: 'en', label: 'Только EN' },
+                { value: 'ru', label: 'Только RU' },
+              ]}
+              onChange={(val) => onSubtitleModeChange(val as SubtitleMode)}
+            />
           </div>
-          <input
-            type="checkbox"
-            className="toggle"
-            checked={settings.ui.autoPause ?? true}
-            onChange={(e) => onNestedSettingChange('ui', 'autoPause', e.target.checked)}
-          />
-        </div>
-        <div className="settings-row">
-          <div className="settings-info">
-            <span className="settings-name">Скрывать родные субтитры</span>
-            <span className="settings-desc">Убирать стандартные субтитры плеера, чтобы не двоились</span>
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">Язык перевода</span>
+              <span className="settings-desc">Основной перевод карточек</span>
+            </div>
+            <GlassSelect
+              compact
+              value={settings.targetLanguage}
+              options={[
+                { value: 'ru', label: 'Русский' },
+                { value: 'en', label: 'English' },
+                { value: 'es', label: 'Español' },
+                { value: 'de', label: 'Deutsch' },
+                { value: 'fr', label: 'Français' },
+              ]}
+              onChange={(val) => onSettingChange('targetLanguage', val)}
+            />
           </div>
-          <input
-            type="checkbox"
-            className="toggle"
-            checked={settings.ui.hideNativeSubtitles ?? true}
-            onChange={(e) => onNestedSettingChange('ui', 'hideNativeSubtitles', e.target.checked)}
-          />
         </div>
       </div>
 
-      {/* Collapsible Advanced Settings */}
-      <details className="settings-section" style={{ marginTop: '8px' }}>
-        <summary className="settings-label" style={{ cursor: 'pointer', userSelect: 'none' }}>
-          Продвинутые настройки (API / GitHub Gist)
+      {/* Player Behavior */}
+      <div className="settings-section">
+        <span className="settings-label">Плеер и управление</span>
+        <div className="settings-group">
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">Пауза при наведении</span>
+              <span className="settings-desc">Останавливать кадр, когда курсор на субтитрах</span>
+            </div>
+            <input
+              type="checkbox"
+              className="toggle"
+              checked={settings.ui.pauseOnHover ?? true}
+              onChange={(e) => onNestedSettingChange('ui', 'pauseOnHover', e.target.checked)}
+            />
+          </div>
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">Автопауза по клику</span>
+              <span className="settings-desc">Пауза видео при клике на слово</span>
+            </div>
+            <input
+              type="checkbox"
+              className="toggle"
+              checked={settings.ui.autoPause ?? true}
+              onChange={(e) => onNestedSettingChange('ui', 'autoPause', e.target.checked)}
+            />
+          </div>
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">Скрывать родные субтитры</span>
+              <span className="settings-desc">Чтобы титры плеера не двоились с ESL</span>
+            </div>
+            <input
+              type="checkbox"
+              className="toggle"
+              checked={settings.ui.hideNativeSubtitles ?? true}
+              onChange={(e) => onNestedSettingChange('ui', 'hideNativeSubtitles', e.target.checked)}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Collapsible Advanced Settings + OpenRouter AI */}
+      <details className="advanced-details">
+        <summary className="advanced-summary">
+          <span>ИИ-разбор сленга (OpenRouter) и API</span>
+          <span>▾</span>
         </summary>
         <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div className="settings-row">
             <div className="settings-info">
-              <span className="settings-name">Провайдер перевода</span>
-              <span className="settings-desc">По умолчанию Google (без ключа)</span>
+              <span className="settings-name">OpenRouter Key</span>
+              <a
+                href="https://openrouter.ai/keys"
+                target="_blank"
+                rel="noreferrer"
+                className="ext-link"
+              >
+                Взять бесплатный ключ →
+              </a>
             </div>
-            <select
-              className="select"
-              value={settings.translationProvider}
-              onChange={(e) => onSettingChange('translationProvider', e.target.value)}
-            >
-              <option value="google">Google Translate (бесплатно)</option>
-              <option value="libretranslate">LibreTranslate</option>
-              <option value="deepl">DeepL (API ключ)</option>
-              <option value="yandex">Яндекс (API ключ)</option>
-            </select>
+            <input
+              type="password"
+              className="glass-input"
+              style={{ flex: 1, maxWidth: '175px' }}
+              placeholder="sk-or-v1-..."
+              value={settings.apiKeys.openrouter || ''}
+              onChange={(e) => onNestedSettingChange('apiKeys', 'openrouter', e.target.value)}
+            />
           </div>
+
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">ИИ-модель</span>
+              <span className="settings-desc">Для кнопки «✨ Сленг»</span>
+            </div>
+            <GlassSelect
+              compact
+              value={settings.ui.openrouterModel || 'google/gemini-2.0-flash-exp:free'}
+              options={[
+                { value: 'google/gemini-2.0-flash-exp:free', label: 'Gemini 2.0 Flash (Free)' },
+                { value: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B (Free)' },
+                { value: 'qwen/qwen-2.5-72b-instruct:free', label: 'Qwen 2.5 72B (Free)' },
+              ]}
+              onChange={(val) => onNestedSettingChange('ui', 'openrouterModel', val)}
+            />
+          </div>
+
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">Провайдер перевода</span>
+              <span className="settings-desc">Базовый мгновенный перевод</span>
+            </div>
+            <GlassSelect
+              compact
+              value={settings.translationProvider}
+              options={[
+                { value: 'google', label: 'Google (бесплатно)' },
+                { value: 'libretranslate', label: 'LibreTranslate' },
+                { value: 'deepl', label: 'DeepL (ключ)' },
+                { value: 'yandex', label: 'Яндекс (ключ)' },
+              ]}
+              onChange={(val) => onSettingChange('translationProvider', val)}
+            />
+          </div>
+
           <div className="settings-row">
             <div className="settings-info">
               <span className="settings-name">Способ синка</span>
             </div>
-            <select
-              className="select"
+            <GlassSelect
+              compact
               value={settings.sync.provider}
-              onChange={(e) => onNestedSettingChange('sync', 'provider', e.target.value)}
-            >
-              <option value="cloudflare">6-значный код (Cloudflare)</option>
-              <option value="github-gist">GitHub Gist (свой токен)</option>
-              <option value="none">Выключен</option>
-            </select>
+              options={[
+                { value: 'cloudflare', label: '6-значный код' },
+                { value: 'github-gist', label: 'GitHub Gist' },
+                { value: 'none', label: 'Выключен' },
+              ]}
+              onChange={(val) => onNestedSettingChange('sync', 'provider', val)}
+            />
           </div>
+
           {settings.sync.provider === 'github-gist' && (
             <>
               <div className="settings-row">
@@ -814,8 +1154,8 @@ function SettingsTab({
                 </div>
                 <input
                   type="password"
-                  className="select"
-                  style={{ flex: 1, maxWidth: '180px' }}
+                  className="glass-input"
+                  style={{ flex: 1, maxWidth: '175px' }}
                   placeholder="ghp_..."
                   value={settings.sync.config?.githubToken || ''}
                   onChange={(e) =>
@@ -826,84 +1166,100 @@ function SettingsTab({
                   }
                 />
               </div>
-              <div className="settings-row">
-                <button
-                  className="footer-btn primary"
-                  style={{ width: '100%' }}
-                  onClick={async () => {
-                    const token = settings.sync.config?.githubToken || '';
-                    const gistId = settings.sync.config?.gistId || '';
-                    chrome.runtime.sendMessage(
-                      { type: 'SYNC_NOW', payload: { githubToken: token, gistId }, requestId: Date.now().toString(), timestamp: Date.now() },
-                      async (res) => {
-                        if (res?.success) {
-                          setSyncMsg(`Gist синхронизирован: ${res.count} слов`);
-                          return;
-                        }
-                        try {
-                          const dictRes = await new Promise<any>((resolve) =>
-                            chrome.runtime.sendMessage({ type: 'GET_DICTIONARY', payload: { limit: 10000 }, requestId: Date.now().toString(), timestamp: Date.now() }, resolve)
-                          );
-                          const localWords: SavedWord[] = dictRes?.words || dictRes?.payload?.words || [];
-                          const synced = await syncWithGist(token, gistId, localWords);
-                          await new Promise<void>((resolve) =>
-                            chrome.runtime.sendMessage(
-                              { type: 'IMPORT_DICTIONARY', payload: JSON.stringify(synced.words), requestId: Date.now().toString(), timestamp: Date.now() },
-                              () => resolve()
-                            )
-                          );
-                          setSyncMsg(`Gist синхронизирован: ${synced.words.length} слов`);
-                        } catch (err: any) {
-                          setSyncMsg(`Ошибка: ${err?.message || 'проверьте токен'}`);
-                        }
+              <button
+                type="button"
+                className="btn primary"
+                style={{ width: '100%' }}
+                onClick={async () => {
+                  const token = settings.sync.config?.githubToken || '';
+                  const gistId = settings.sync.config?.gistId || '';
+                  chrome.runtime.sendMessage(
+                    {
+                      type: 'SYNC_NOW',
+                      payload: { githubToken: token, gistId },
+                      requestId: Date.now().toString(),
+                      timestamp: Date.now(),
+                    },
+                    async (res) => {
+                      if (res?.success) {
+                        setSyncMsg(`Gist синхронизирован: ${res.count} слов`);
+                        return;
                       }
-                    );
-                  }}
-                >
-                  Синхронизировать с Gist
-                </button>
-              </div>
+                      try {
+                        const dictRes = await new Promise<any>((resolve) =>
+                          chrome.runtime.sendMessage(
+                            { type: 'GET_DICTIONARY', payload: { limit: 10000 }, requestId: Date.now().toString(), timestamp: Date.now() },
+                            resolve
+                          )
+                        );
+                        const localWords: SavedWord[] = dictRes?.words || dictRes?.payload?.words || [];
+                        const synced = await syncWithGist(token, gistId, localWords);
+                        await new Promise<void>((resolve) =>
+                          chrome.runtime.sendMessage(
+                            { type: 'IMPORT_DICTIONARY', payload: JSON.stringify(synced.words), requestId: Date.now().toString(), timestamp: Date.now() },
+                            () => resolve()
+                          )
+                        );
+                        setSyncMsg(`Gist синхронизирован: ${synced.words.length} слов`);
+                      } catch (err: any) {
+                        setSyncMsg(`Ошибка: ${err?.message || 'проверьте токен'}`);
+                      }
+                    }
+                  );
+                }}
+              >
+                Синхронизировать с Gist
+              </button>
             </>
           )}
-          <div className="settings-row">
-            <div className="settings-info">
-              <span className="settings-name">DeepL API Key</span>
+
+          {settings.translationProvider === 'deepl' && (
+            <div className="settings-row">
+              <div className="settings-info">
+                <span className="settings-name">DeepL Key</span>
+              </div>
+              <input
+                type="password"
+                className="glass-input"
+                style={{ flex: 1, maxWidth: '175px' }}
+                placeholder="Опционально"
+                value={settings.apiKeys.deepl || ''}
+                onChange={(e) => onNestedSettingChange('apiKeys', 'deepl', e.target.value)}
+              />
             </div>
-            <input
-              type="password"
-              className="select"
-              style={{ flex: 1, maxWidth: '180px' }}
-              placeholder="Опционально"
-              value={settings.apiKeys.deepl || ''}
-              onChange={(e) => onNestedSettingChange('apiKeys', 'deepl', e.target.value)}
-            />
-          </div>
-          <div className="settings-row">
-            <div className="settings-info">
-              <span className="settings-name">Яндекс API Key</span>
+          )}
+
+          {settings.translationProvider === 'yandex' && (
+            <div className="settings-row">
+              <div className="settings-info">
+                <span className="settings-name">Яндекс Key</span>
+              </div>
+              <input
+                type="password"
+                className="glass-input"
+                style={{ flex: 1, maxWidth: '175px' }}
+                placeholder="Опционально"
+                value={settings.apiKeys.yandex || ''}
+                onChange={(e) => onNestedSettingChange('apiKeys', 'yandex', e.target.value)}
+              />
             </div>
-            <input
-              type="password"
-              className="select"
-              style={{ flex: 1, maxWidth: '180px' }}
-              placeholder="Опционально"
-              value={settings.apiKeys.yandex || ''}
-              onChange={(e) => onNestedSettingChange('apiKeys', 'yandex', e.target.value)}
-            />
-          </div>
-          <div className="settings-row">
-            <div className="settings-info">
-              <span className="settings-name">LibreTranslate URL</span>
+          )}
+
+          {settings.translationProvider === 'libretranslate' && (
+            <div className="settings-row">
+              <div className="settings-info">
+                <span className="settings-name">LibreTranslate URL</span>
+              </div>
+              <input
+                type="text"
+                className="glass-input"
+                style={{ flex: 1, maxWidth: '175px' }}
+                placeholder="https://libretranslate.de"
+                value={settings.apiKeys.libretranslateUrl || ''}
+                onChange={(e) => onNestedSettingChange('apiKeys', 'libretranslateUrl', e.target.value)}
+              />
             </div>
-            <input
-              type="text"
-              className="select"
-              style={{ flex: 1, maxWidth: '180px' }}
-              placeholder="https://libretranslate.de"
-              value={settings.apiKeys.libretranslateUrl || ''}
-              onChange={(e) => onNestedSettingChange('apiKeys', 'libretranslateUrl', e.target.value)}
-            />
-          </div>
+          )}
         </div>
       </details>
     </div>

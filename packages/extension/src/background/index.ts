@@ -63,6 +63,7 @@ async function loadSettings(): Promise<void> {
         settingsCache = {
           ...DEFAULT_SETTINGS,
           ...result.esl_settings,
+          apiKeys: { ...DEFAULT_SETTINGS.apiKeys, ...(result.esl_settings.apiKeys || {}) },
           ui: { ...DEFAULT_SETTINGS.ui, ...(result.esl_settings.ui || {}) },
         };
       }
@@ -124,6 +125,9 @@ async function handleMessage(message: ExtensionMessage, sender: chrome.runtime.M
     case 'TRANSLATE_WORD':
       return await translateWord(message.payload.word, message.payload.context);
 
+    case 'EXPLAIN_WITH_AI':
+      return await explainWithAI(message.payload);
+
     case 'SAVE_WORD':
       return await saveWord(message.payload);
 
@@ -146,6 +150,7 @@ async function handleMessage(message: ExtensionMessage, sender: chrome.runtime.M
       settingsCache = {
         ...settingsCache,
         ...message.payload,
+        apiKeys: { ...settingsCache.apiKeys, ...(message.payload?.apiKeys || {}) },
         ui: { ...settingsCache.ui, ...(message.payload?.ui || {}) },
         sync: { ...settingsCache.sync, ...(message.payload?.sync || {}) },
       };
@@ -247,6 +252,65 @@ async function translateWord(word: string, context?: string): Promise<Translatio
     console.error('[ESL] Translation failed:', error);
     throw error;
   }
+}
+
+// Explain slang / idioms / contextual meaning via OpenRouter (user-provided key)
+async function explainWithAI(payload: {
+  text: string;
+  sentence?: string;
+  targetLang?: string;
+}): Promise<{ explanation: string; model: string }> {
+  const apiKey = settingsCache.apiKeys?.openrouter?.trim();
+  if (!apiKey) {
+    throw new Error('Добавь OpenRouter API Key в настройках расширения');
+  }
+
+  const model = settingsCache.ui?.openrouterModel?.trim() || 'google/gemini-2.0-flash-exp:free';
+  const targetLang = payload.targetLang || settingsCache.targetLanguage || 'ru';
+  const userContent = payload.sentence
+    ? `Фраза/слово: "${payload.text}"\nКонтекст из фильма/сериала: "${payload.sentence}"`
+    : `Фраза/слово: "${payload.text}"`;
+
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+      'HTTP-Referer': 'https://paltsemvnebo.github.io/english-subtitle-learner/',
+      'X-Title': 'English Subtitle Learner',
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.3,
+      max_tokens: 240,
+      messages: [
+        {
+          role: 'system',
+          content:
+            `Ты эксперт по живому разговорному английскому из фильмов и сериалов. Отвечай на языке "${targetLang}" (русский, если ru). ` +
+            'Объясни значение слова или фразы именно в этом контексте: есть ли здесь сленг, идиома, фразовый глагол или скрытый оттенок. ' +
+            'Пиши кратко, по делу, максимум 3 короткие строки без лишних вступлений и markdown-заголовков.',
+        },
+        {
+          role: 'user',
+          content: userContent,
+        },
+      ],
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`OpenRouter ошибка (${res.status}): ${errText.slice(0, 120) || 'проверь ключ'}`);
+  }
+
+  const data = await res.json();
+  const explanation = data?.choices?.[0]?.message?.content?.trim();
+  if (!explanation) {
+    throw new Error('Пустой ответ от OpenRouter');
+  }
+
+  return { explanation, model };
 }
 
 // Save word to dictionary

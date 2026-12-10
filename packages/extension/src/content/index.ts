@@ -437,8 +437,10 @@ async function handleMessage(message: ExtensionMessage, _sender: chrome.runtime.
       currentSettings = {
         ...currentSettings,
         ...message.payload,
+        apiKeys: { ...currentSettings.apiKeys, ...(message.payload?.apiKeys || {}) },
         ui: { ...currentSettings.ui, ...(message.payload?.ui || {}) },
       };
+      getOverlay(currentSettings).updateSettings(currentSettings);
       if (typeof message.payload?.ui?.showSubtitleOverlay === 'boolean') {
         subtitleBar?.setEnabled(message.payload.ui.showSubtitleOverlay);
       }
@@ -750,6 +752,25 @@ async function handleTermLookup(
     });
 
     let isSaved = false;
+    let aiState: { explanation?: string; loading?: boolean; error?: string } = {};
+    const cleanSentence = cue.text.replace(/<[^>]+>/g, '');
+
+    const renderTooltip = () => {
+      overlay.show(
+        {
+          word,
+          translation,
+          definitions: translation.definitions,
+          contextSentence: cleanSentence,
+          isSaved,
+          aiExplanation: aiState.explanation,
+          aiLoading: aiState.loading,
+          aiError: aiState.error,
+        },
+        position
+      );
+    };
+
     overlay.setActionCallback(async (action, targetWord) => {
       if (action === 'save' && !isSaved) {
         try {
@@ -757,9 +778,11 @@ async function handleTermLookup(
             type: 'SAVE_WORD',
             payload: {
               word: targetWord,
-              translation: translation.translatedText,
+              translation: aiState.explanation
+                ? `${translation.translatedText} (${aiState.explanation.split('\n')[0].slice(0, 80)})`
+                : translation.translatedText,
               context: {
-                sentence: cue.text.replace(/<[^>]+>/g, ''),
+                sentence: cleanSentence,
                 timestamp: activeVideo ? Math.floor(activeVideo.currentTime) : Date.now(),
                 pageUrl: window.location.href,
                 mediaInfo: {
@@ -771,19 +794,33 @@ async function handleTermLookup(
           });
           isSaved = true;
           subtitleBar?.markWordSaved(targetWord);
-          overlay.show(
-            {
-              word: targetWord,
-              translation,
-              definitions: translation.definitions,
-              contextSentence: cue.text.replace(/<[^>]+>/g, ''),
-              isSaved: true,
-            },
-            position
-          );
+          renderTooltip();
         } catch (err) {
           console.error('[ESL] Failed to save word:', err);
         }
+      } else if (action === 'explain' && !aiState.loading) {
+        aiState = { loading: true };
+        renderTooltip();
+        try {
+          const aiRes = await sendRuntimeMessage<{ explanation?: string; error?: string }>({
+            type: 'EXPLAIN_WITH_AI',
+            payload: {
+              text: targetWord,
+              sentence: cleanSentence,
+              targetLang: currentSettings.targetLanguage,
+            },
+          });
+          if (aiRes?.error) {
+            aiState = { error: aiRes.error };
+          } else if (aiRes?.explanation) {
+            aiState = { explanation: aiRes.explanation };
+          } else {
+            aiState = { error: 'Не удалось получить разбор' };
+          }
+        } catch (err: any) {
+          aiState = { error: err?.message || 'Ошибка OpenRouter' };
+        }
+        renderTooltip();
       } else if (action === 'copy') {
         navigator.clipboard?.writeText(`${targetWord} — ${translation.translatedText}`).catch(() => {});
       } else if (action === 'close') {
@@ -791,16 +828,7 @@ async function handleTermLookup(
       }
     });
 
-    overlay.show(
-      {
-        word,
-        translation,
-        definitions: translation.definitions,
-        contextSentence: cue.text.replace(/<[^>]+>/g, ''),
-        isSaved: false,
-      },
-      position
-    );
+    renderTooltip();
   } catch (error) {
     console.error('[ESL] Translation failed:', error);
     overlay.show(
