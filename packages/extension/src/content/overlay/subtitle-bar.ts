@@ -307,6 +307,7 @@ export class SubtitleBar {
     const { width } = this.getPlayerBounds();
     this.autoScale = width > 0 ? Math.round(Math.min(1, Math.max(0.68, width / 1080)) * 100) / 100 : 1;
     this.applyEffectiveScale();
+    this.setOffset(this.offset);
     this.setControlsOffset(this.controlsOffset);
   }
 
@@ -326,9 +327,14 @@ export class SubtitleBar {
   }
 
   setOffset(offset: { x: number; y: number }): void {
-    this.offset = { x: offset.x || 0, y: offset.y || 0 };
-    this.barHost.style.setProperty('--esl-offset-x', `${this.offset.x}px`);
-    this.barHost.style.setProperty('--esl-offset-y', `${this.offset.y}px`);
+    const { width, height } = this.getPlayerBounds();
+    const maxW = Math.max(80, Math.round(width * 0.35));
+    const minY = -Math.max(40, Math.round(height - 110));
+    const clampedX = Math.round(Math.max(-maxW, Math.min(maxW, offset.x || 0)));
+    const clampedY = Math.round(Math.max(minY, Math.min(40, offset.y || 0)));
+    this.offset = { x: clampedX, y: clampedY };
+    this.barHost.style.setProperty('--esl-offset-x', `${clampedX}px`);
+    this.barHost.style.setProperty('--esl-offset-y', `${clampedY}px`);
   }
 
   setControlsOffset(offset: { x: number; y: number }): void {

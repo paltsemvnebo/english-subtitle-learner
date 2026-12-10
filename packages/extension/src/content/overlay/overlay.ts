@@ -38,6 +38,7 @@ export class TranslationOverlay {
     const widget = createShadowWidget('esl-overlay-host');
     this.host = widget.host;
     this.shadow = widget.shadow;
+    this.host.style.setProperty('display', 'block', 'important');
     this.host.style.setProperty('position', 'fixed', 'important');
     this.host.style.setProperty('left', '0', 'important');
     this.host.style.setProperty('top', '0', 'important');
@@ -230,12 +231,14 @@ export class TranslationOverlay {
     const viewportWidth = window.innerWidth;
     const viewportHeight = window.innerHeight;
 
-    // Determine best position
+    // Determine best position, flipping to bottom if there isn't enough room above
     let finalPosition = preferredPosition;
     if (preferredPosition === 'auto') {
       const spaceBelow = viewportHeight - y;
       const spaceAbove = y;
-      finalPosition = spaceBelow > spaceAbove && spaceBelow > tooltipRect.height + 20 ? 'top' : 'bottom';
+      finalPosition = spaceBelow > spaceAbove && spaceBelow > tooltipRect.height + 20 ? 'bottom' : 'top';
+    } else if (finalPosition === 'top' && y - tooltipRect.height - 16 < 8 && viewportHeight - y > y) {
+      finalPosition = 'bottom';
     }
 
     this.container.setAttribute('data-position', finalPosition);
@@ -247,8 +250,11 @@ export class TranslationOverlay {
     if (finalPosition === 'top') {
       top = y - tooltipRect.height - 16;
     } else {
-      top = y + 16;
+      top = y + 20;
     }
+
+    const maxTop = Math.max(8, viewportHeight - tooltipRect.height - 8);
+    top = Math.max(8, Math.min(maxTop, top));
 
     // Horizontal centering with viewport bounds
     left = x - tooltipRect.width / 2;

@@ -13,8 +13,7 @@ export function createShadowWidget(tagName: string): {
   const style = document.createElement('style');
   style.textContent = `
     :host {
-      all: initial !important;
-      display: block !important;
+      all: initial;
       box-sizing: border-box !important;
       margin: 0 !important;
       padding: 0 !important;
