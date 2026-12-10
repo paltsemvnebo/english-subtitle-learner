@@ -13,6 +13,10 @@ function getGoogleTtsUrl(text: string): string {
   )}`;
 }
 
+function getYoudaoUsUrl(text: string): string {
+  return `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(text.slice(0, 200))}&type=2`;
+}
+
 /** Prefetch studio human MP3 for single words so tap-to-play is synchronous on iOS */
 export async function prefetchWordAudio(text: string): Promise<void> {
   const cleaned = cleanWord(text).toLowerCase();
@@ -65,19 +69,19 @@ export function speakEnglish(text: string): void {
   const singleKey = cleanWord(trimmed).toLowerCase();
   const cachedStudioUrl = !/\s/.test(singleKey) ? audioUrlCache.get(singleKey) : null;
   const primaryUrl = cachedStudioUrl || getGoogleTtsUrl(trimmed);
+  const secondaryUrl = getYoudaoUsUrl(trimmed);
 
   try {
     const audio = new Audio(primaryUrl);
+    (audio as any).referrerPolicy = 'no-referrer';
     activeAudio = audio;
     audio.onerror = () => {
-      if (primaryUrl !== getGoogleTtsUrl(trimmed)) {
-        const fallbackAudio = new Audio(getGoogleTtsUrl(trimmed));
-        activeAudio = fallbackAudio;
-        fallbackAudio.onerror = () => speakWithWebSpeech(trimmed);
-        fallbackAudio.play().catch(() => speakWithWebSpeech(trimmed));
-      } else {
-        speakWithWebSpeech(trimmed);
-      }
+      const nextUrl = primaryUrl === getGoogleTtsUrl(trimmed) ? secondaryUrl : getGoogleTtsUrl(trimmed);
+      const fallbackAudio = new Audio(nextUrl);
+      (fallbackAudio as any).referrerPolicy = 'no-referrer';
+      activeAudio = fallbackAudio;
+      fallbackAudio.onerror = () => speakWithWebSpeech(trimmed);
+      fallbackAudio.play().catch(() => speakWithWebSpeech(trimmed));
     };
     audio.play().catch(() => speakWithWebSpeech(trimmed));
   } catch {

@@ -173,8 +173,14 @@ export class TranslationOverlay {
     this.tooltip.querySelector('.esl-action-speak')?.addEventListener('click', (e) => {
       e.stopPropagation();
       try {
-        const ttsUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=${encodeURIComponent(word.slice(0, 200))}`;
-        const audio = new Audio(ttsUrl);
+        const youdaoUrl = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word.slice(0, 200))}&type=2`;
+        const audio = new Audio(youdaoUrl);
+        audio.onerror = () => {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(word);
+          utter.lang = 'en-US';
+          window.speechSynthesis.speak(utter);
+        };
         audio.play().catch(() => {
           window.speechSynthesis.cancel();
           const utter = new SpeechSynthesisUtterance(word);
