@@ -407,9 +407,6 @@ export function PopupApp() {
 
       {/* Footer */}
       <footer className="popup-footer">
-        <button className="footer-btn" onClick={() => chrome.runtime.openOptionsPage()}>
-          Настройки
-        </button>
         <button
           className="footer-btn"
           onClick={() => chrome.tabs.create({ url: 'https://t.me/lyazgin_esl_bot' })}
