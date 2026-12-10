@@ -14,12 +14,28 @@ import { getDueWords, reviewWord } from './srs/sm2';
 import { syncWithGist } from './sync/gist';
 import { syncWithCloudflare, updateReminderSubscription } from './sync/cloudflare';
 import { getTelegramUserId, hapticSuccess, hapticTap, hapticWarning } from './utils/tg';
+import { GlassSelect } from './components/GlassSelect';
 
 type Tab = 'study' | 'dictionary' | 'stats' | 'settings';
 type DictFilter = 'all' | 'new' | 'learning' | 'mastered';
 
 function getSourceName(w: SavedWord): string {
-  return w.context?.mediaInfo?.title || w.context?.mediaInfo?.source || 'Другое';
+  const raw = w.context?.mediaInfo?.title || w.context?.mediaInfo?.source || 'Другое';
+  const cleaned = raw
+    .replace(/\s*[-–|]\s*YouTube$/i, '')
+    .replace(/\b\d+\s*[-–]\s*\d+\s*сери[яий]\b/gi, '')
+    .replace(/\b\d+\s*сезон\b/gi, '')
+    .replace(/\bвсе серии\b/gi, '')
+    .replace(/\bсмотреть онлайн.*$/gi, '')
+    .replace(/\bв хорошем качестве.*$/gi, '')
+    .replace(/\bбесплатно.*$/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s\-–|.,]+|[\s\-–|.,]+$/g, '')
+    .trim();
+  if (!cleaned || /^плеер|player|iframe$/i.test(cleaned)) {
+    return w.context?.mediaInfo?.source || 'Сериал';
+  }
+  return cleaned;
 }
 
 const WEEK_DAYS = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
@@ -314,19 +330,14 @@ export function App() {
       </header>
 
       {(tab === 'study' || tab === 'dictionary') && sources.length > 1 && (
-        <select
-          className="input"
+        <GlassSelect
           value={sourceFilter}
-          onChange={(e) => setSourceFilter(e.target.value)}
-          style={{ marginBottom: 12 }}
-        >
-          <option value="all">Все сериалы и видео ({words.length})</option>
-          {sources.map((src) => (
-            <option key={src} value={src}>
-              {src}
-            </option>
-          ))}
-        </select>
+          onChange={setSourceFilter}
+          options={[
+            { value: 'all', label: `Все сериалы и видео (${words.length})` },
+            ...sources.map((src) => ({ value: src, label: src })),
+          ]}
+        />
       )}
 
       {tab === 'study' && (
@@ -613,18 +624,15 @@ export function App() {
             {reminder.enabled && (
               <div className="setting-row">
                 <span style={{ fontSize: 14 }}>Удобное время</span>
-                <select
-                  className="input"
-                  style={{ width: 120 }}
-                  value={reminder.localHour}
-                  onChange={(e) => handleReminderToggle(true, Number(e.target.value))}
-                >
-                  {Array.from({ length: 16 }, (_, i) => i + 8).map((h) => (
-                    <option key={h} value={h}>
-                      {String(h).padStart(2, '0')}:00
-                    </option>
-                  ))}
-                </select>
+                <GlassSelect
+                  compact
+                  value={String(reminder.localHour)}
+                  onChange={(val) => handleReminderToggle(true, Number(val))}
+                  options={Array.from({ length: 16 }, (_, i) => i + 8).map((h) => ({
+                    value: String(h),
+                    label: `${String(h).padStart(2, '0')}:00`,
+                  }))}
+                />
               </div>
             )}
 

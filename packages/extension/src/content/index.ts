@@ -763,8 +763,8 @@ async function handleTermLookup(
                 timestamp: activeVideo ? Math.floor(activeVideo.currentTime) : Date.now(),
                 pageUrl: window.location.href,
                 mediaInfo: {
-                  title: document.title,
-                  source: window.location.hostname,
+                  title: getCleanMediaTitle(),
+                  source: getSourceHost(),
                 },
               },
             },
@@ -819,6 +819,34 @@ async function handleTermLookup(
       position
     );
   }
+}
+
+function getSourceHost(): string {
+  try {
+    if (window !== window.top && document.referrer) {
+      return new URL(document.referrer).hostname.replace(/^www\./, '');
+    }
+  } catch {}
+  return window.location.hostname.replace(/^www\./, '');
+}
+
+function getCleanMediaTitle(): string {
+  const raw = document.title || '';
+  const cleaned = raw
+    .replace(/\s*[-–|]\s*YouTube$/i, '')
+    .replace(/\b\d+\s*[-–]\s*\d+\s*сери[яий]\b/gi, '')
+    .replace(/\b\d+\s*сезон\b/gi, '')
+    .replace(/\bвсе серии\b/gi, '')
+    .replace(/\bсмотреть онлайн.*$/gi, '')
+    .replace(/\bв хорошем качестве.*$/gi, '')
+    .replace(/\bбесплатно.*$/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s\-–|.,]+|[\s\-–|.,]+$/g, '')
+    .trim();
+  if (!cleaned || /^(плеер|player|iframe|video)$/i.test(cleaned)) {
+    return getSourceHost();
+  }
+  return cleaned;
 }
 
 function closeOverlay(): void {
