@@ -1,20 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { SavedWord, SyncConfig } from './types';
+import type { SavedWord, StudyStats, SyncConfig } from './types';
 import {
+  loadStudyStats,
   loadSyncConfig,
   loadWordsFromStorage,
+  recordStudyReview,
   saveSyncConfig,
   saveWordsToStorage,
 } from './storage/cloud';
 import { getDueWords, reviewWord } from './srs/sm2';
 import { mergeDictionaries, syncWithGist } from './sync/gist';
+import { syncWithCloudflare } from './sync/cloudflare';
 
 type Tab = 'study' | 'dictionary' | 'sync';
+
+function getSourceName(w: SavedWord): string {
+  return w.context?.mediaInfo?.title || w.context?.mediaInfo?.source || 'Другое';
+}
 
 export function App() {
   const [tab, setTab] = useState<Tab>('study');
   const [words, setWords] = useState<SavedWord[]>([]);
   const [syncCfg, setSyncCfg] = useState<SyncConfig>({});
+  const [stats, setStats] = useState<StudyStats>({
+    streak: 0,
+    lastStudyDate: '',
+    reviewedToday: 0,
+    totalReviewed: 0,
+  });
+  const [codeInput, setCodeInput] = useState('');
+  const [sourceFilter, setSourceFilter] = useState<string>('all');
   const [revealed, setRevealed] = useState(false);
   const [dragX, setDragX] = useState(0);
   const [search, setSearch] = useState('');
@@ -26,32 +41,80 @@ export function App() {
 
   useEffect(() => {
     (async () => {
-      const [loadedWords, loadedCfg] = await Promise.all([
+      const [loadedWords, loadedCfg, loadedStats] = await Promise.all([
         loadWordsFromStorage(),
         loadSyncConfig(),
+        loadStudyStats(),
       ]);
       setWords(loadedWords);
       setSyncCfg(loadedCfg);
+      setStats(loadedStats);
+      if (loadedCfg.syncCode) setCodeInput(loadedCfg.syncCode);
 
-      if (loadedCfg.githubToken) {
+      if (loadedCfg.syncCode) {
+        runCloudflareSync(loadedCfg.syncCode, loadedWords, loadedCfg.workerUrl, true);
+      } else if (loadedCfg.githubToken) {
         runGistSync(loadedCfg.githubToken, loadedCfg.gistId, loadedWords, true);
       }
     })();
   }, []);
 
-  const dueWords = useMemo(() => getDueWords(words), [words]);
+  const sources = useMemo(() => {
+    const set = new Set<string>();
+    words.forEach((w) => set.add(getSourceName(w)));
+    return Array.from(set).sort();
+  }, [words]);
+
+  const scopedWords = useMemo(() => {
+    if (sourceFilter === 'all') return words;
+    return words.filter((w) => getSourceName(w) === sourceFilter);
+  }, [words, sourceFilter]);
+
+  const dueWords = useMemo(() => getDueWords(scopedWords), [scopedWords]);
   const currentCard = dueWords[0] || null;
 
   const filteredWords = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return words;
-    return words.filter(
+    if (!q) return scopedWords;
+    return scopedWords.filter(
       (w) =>
         w.word.toLowerCase().includes(q) ||
         w.translation.toLowerCase().includes(q) ||
         w.context?.sentence?.toLowerCase().includes(q)
     );
-  }, [words, search]);
+  }, [scopedWords, search]);
+
+  async function runCloudflareSync(
+    code: string,
+    local: SavedWord[],
+    workerUrl?: string,
+    silent = false
+  ) {
+    const clean = code.replace(/\D/g, '').slice(0, 6);
+    if (clean.length !== 6) {
+      if (!silent) setStatusMsg('Введите 6-значный код из расширения');
+      return;
+    }
+    setIsSyncing(true);
+    try {
+      const res = await syncWithCloudflare(clean, local, workerUrl);
+      setWords(res.words);
+      await saveWordsToStorage(res.words);
+      const nextCfg: SyncConfig = {
+        ...syncCfg,
+        syncCode: res.code,
+        workerUrl,
+        lastSyncedAt: Date.now(),
+      };
+      setSyncCfg(nextCfg);
+      await saveSyncConfig(nextCfg);
+      if (!silent) setStatusMsg(`Подключено! Загружено слов: ${res.words.length}`);
+    } catch (err: any) {
+      if (!silent) setStatusMsg(`Ошибка: ${err?.message || 'не удалось подключиться'}`);
+    } finally {
+      setIsSyncing(false);
+    }
+  }
 
   async function runGistSync(
     token: string,
@@ -65,7 +128,12 @@ export function App() {
       const res = await syncWithGist(token, gistId, local);
       setWords(res.words);
       await saveWordsToStorage(res.words);
-      const nextCfg = { githubToken: token.trim(), gistId: res.gistId, lastSyncedAt: Date.now() };
+      const nextCfg: SyncConfig = {
+        ...syncCfg,
+        githubToken: token.trim(),
+        gistId: res.gistId,
+        lastSyncedAt: Date.now(),
+      };
       setSyncCfg(nextCfg);
       await saveSyncConfig(nextCfg);
       if (!silent) setStatusMsg(`Синхронизировано слов: ${res.words.length}`);
@@ -84,7 +152,12 @@ export function App() {
     setRevealed(false);
     setDragX(0);
     await saveWordsToStorage(nextWords);
-    if (syncCfg.githubToken && syncCfg.gistId) {
+    const nextStats = await recordStudyReview(stats);
+    setStats(nextStats);
+
+    if (syncCfg.syncCode) {
+      runCloudflareSync(syncCfg.syncCode, nextWords, syncCfg.workerUrl, true);
+    } else if (syncCfg.githubToken && syncCfg.gistId) {
       runGistSync(syncCfg.githubToken, syncCfg.gistId, nextWords, true);
     }
   }
@@ -96,6 +169,17 @@ export function App() {
       utter.lang = 'en-US';
       window.speechSynthesis.speak(utter);
     } catch {}
+  }
+
+  function shareProgress() {
+    const text = `🔥 Стрик ${stats.streak || 1} дн. | Повторил ${stats.reviewedToday} слов сегодня (всего в словаре ${words.length}) с сериалов в @lyazgin_esl_bot!`;
+    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent('https://t.me/lyazgin_esl_bot')}&text=${encodeURIComponent(text)}`;
+    const tg = (window as any).Telegram?.WebApp;
+    if (tg?.openTelegramLink) {
+      tg.openTelegramLink(shareUrl);
+    } else {
+      window.open(shareUrl, '_blank');
+    }
   }
 
   async function handleImportJson() {
@@ -118,18 +202,75 @@ export function App() {
     await saveWordsToStorage(next);
   }
 
+  const needsOnboarding = words.length === 0 && !syncCfg.syncCode && !syncCfg.githubToken;
+
   return (
     <div className="app">
       <header className="header">
-        <div className="header-title">English Subtitle Learner</div>
+        <div>
+          <div className="header-title">English Subtitle Learner</div>
+          <div style={{ fontSize: 12, color: 'var(--hint)', marginTop: 2 }}>
+            🔥 {stats.streak} дн. · Сегодня: {stats.reviewedToday}
+          </div>
+        </div>
         <div className="badge">
-          {dueWords.length} к повтору / {words.length} всего
+          {dueWords.length} / {scopedWords.length}
         </div>
       </header>
 
+      {(tab === 'study' || tab === 'dictionary') && sources.length > 1 && (
+        <select
+          className="input"
+          value={sourceFilter}
+          onChange={(e) => setSourceFilter(e.target.value)}
+          style={{ marginBottom: 12 }}
+        >
+          <option value="all">Все сериалы и видео ({words.length})</option>
+          {sources.map((src) => (
+            <option key={src} value={src}>
+              {src}
+            </option>
+          ))}
+        </select>
+      )}
+
       {tab === 'study' && (
         <div className="card-stage">
-          {currentCard ? (
+          {needsOnboarding ? (
+            <div className="swipe-card" style={{ cursor: 'default', gap: 14 }}>
+              <div>
+                <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 6 }}>
+                  Подключи расширение за 10 секунд
+                </div>
+                <div style={{ fontSize: 13, color: 'var(--hint)', lineHeight: 1.45 }}>
+                  Открой расширение в Chrome → вкладка <b>Настройки</b> → нажми <b>«Получить 6-значный код»</b> и введи его ниже:
+                </div>
+              </div>
+
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                className="input"
+                placeholder="Например: 482910"
+                style={{ fontSize: 22, textAlign: 'center', letterSpacing: 6, fontWeight: 700, marginBottom: 0 }}
+                value={codeInput}
+                onChange={(e) => setCodeInput(e.target.value.replace(/\D/g, ''))}
+              />
+
+              <button
+                className="btn"
+                disabled={isSyncing || codeInput.length !== 6}
+                onClick={() => runCloudflareSync(codeInput, words, syncCfg.workerUrl)}
+              >
+                {isSyncing ? 'Подключаю...' : 'Подключить словарь'}
+              </button>
+
+              {statusMsg && (
+                <div style={{ fontSize: 13, color: '#38bdf8', textAlign: 'center' }}>{statusMsg}</div>
+              )}
+            </div>
+          ) : currentCard ? (
             <>
               <div
                 className="swipe-card"
@@ -185,11 +326,7 @@ export function App() {
                   )}
                 </div>
 
-                <div className="card-meta">
-                  {currentCard.context?.mediaInfo?.title ||
-                    currentCard.context?.mediaInfo?.source ||
-                    'Из сериала'}
-                </div>
+                <div className="card-meta">{getSourceName(currentCard)}</div>
               </div>
 
               <div className="card-actions">
@@ -202,15 +339,20 @@ export function App() {
               </div>
             </>
           ) : (
-            <div className="swipe-card" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
-              <div style={{ fontSize: 22, fontWeight: 700, marginBottom: 8 }}>
+            <div className="swipe-card" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center', gap: 14, cursor: 'default' }}>
+              <div style={{ fontSize: 22, fontWeight: 700 }}>
                 {words.length === 0 ? 'Словарь пока пуст' : 'На сегодня всё повторено! 🎉'}
               </div>
               <div style={{ color: 'var(--hint)', fontSize: 14 }}>
                 {words.length === 0
-                  ? 'Настрой GitHub Gist или импортируй JSON во вкладке «Синк».'
-                  : 'Новые слова из расширения появятся здесь автоматически.'}
+                  ? 'Добавь слова при просмотре сериала и нажми «Синк».'
+                  : `🔥 Стрик: ${stats.streak} дн. · Повторено сегодня: ${stats.reviewedToday}`}
               </div>
+              {words.length > 0 && (
+                <button className="btn" onClick={shareProgress} style={{ width: '100%' }}>
+                  🚀 Поделиться прогрессом
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -252,46 +394,62 @@ export function App() {
 
       {tab === 'sync' && (
         <div className="list">
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>Авто-синк через GitHub Gist (0 ₽)</div>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>Быстрая синхронизация (6-значный код)</div>
           <div style={{ fontSize: 12, color: 'var(--hint)', marginBottom: 8 }}>
-            Вставь тот же GitHub Token (classic, право gist), что и в расширении. Токен хранится в Telegram CloudStorage.
+            Код выдаётся в настройках Chrome-расширения во вкладке «Настройки».
           </div>
           <input
-            type="password"
-            className="input"
-            placeholder="GitHub Token (ghp_...)"
-            value={syncCfg.githubToken || ''}
-            onChange={(e) => setSyncCfg((prev) => ({ ...prev, githubToken: e.target.value }))}
-          />
-          <input
             type="text"
+            inputMode="numeric"
+            maxLength={6}
             className="input"
-            placeholder="Gist ID (необязательно — найдётся сам)"
-            value={syncCfg.gistId || ''}
-            onChange={(e) => setSyncCfg((prev) => ({ ...prev, gistId: e.target.value }))}
+            placeholder="6-значный код (например, 482910)"
+            value={codeInput}
+            onChange={(e) => setCodeInput(e.target.value.replace(/\D/g, ''))}
           />
           <button
             className="btn"
-            disabled={isSyncing || !syncCfg.githubToken}
-            onClick={() => runGistSync(syncCfg.githubToken || '', syncCfg.gistId, words)}
+            disabled={isSyncing || codeInput.length !== 6}
+            onClick={() => runCloudflareSync(codeInput, words, syncCfg.workerUrl)}
           >
-            {isSyncing ? 'Синхронизация...' : 'Синхронизировать с расширением'}
+            {isSyncing ? 'Синхронизация...' : 'Синхронизировать по коду'}
           </button>
 
-          <div style={{ fontWeight: 700, marginTop: 18, marginBottom: 4 }}>Ручной импорт JSON</div>
-          <textarea
-            className="input"
-            rows={4}
-            placeholder="Вставь JSON из кнопки «Экспорт JSON» в расширении..."
-            value={jsonInput}
-            onChange={(e) => setJsonInput(e.target.value)}
-          />
-          <button className="btn" onClick={handleImportJson} disabled={!jsonInput.trim()}>
-            Импортировать JSON
-          </button>
+          <details style={{ marginTop: 18 }}>
+            <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 14, color: 'var(--hint)' }}>
+              Продвинутый синк (GitHub Gist / JSON)
+            </summary>
+            <div className="list" style={{ marginTop: 10 }}>
+              <input
+                type="password"
+                className="input"
+                placeholder="GitHub Token (ghp_...)"
+                value={syncCfg.githubToken || ''}
+                onChange={(e) => setSyncCfg((prev) => ({ ...prev, githubToken: e.target.value }))}
+              />
+              <button
+                className="btn"
+                disabled={isSyncing || !syncCfg.githubToken}
+                onClick={() => runGistSync(syncCfg.githubToken || '', syncCfg.gistId, words)}
+              >
+                Синхронизировать с GitHub Gist
+              </button>
+              <textarea
+                className="input"
+                rows={3}
+                placeholder="Вставь JSON из кнопки «Экспорт» в расширении..."
+                value={jsonInput}
+                onChange={(e) => setJsonInput(e.target.value)}
+                style={{ marginTop: 8 }}
+              />
+              <button className="btn" onClick={handleImportJson} disabled={!jsonInput.trim()}>
+                Импортировать JSON
+              </button>
+            </div>
+          </details>
 
           {statusMsg && (
-            <div style={{ marginTop: 8, fontSize: 13, color: '#38bdf8' }}>{statusMsg}</div>
+            <div style={{ marginTop: 10, fontSize: 13, color: '#38bdf8' }}>{statusMsg}</div>
           )}
         </div>
       )}
@@ -301,7 +459,7 @@ export function App() {
           Учить ({dueWords.length})
         </button>
         <button className={`tab ${tab === 'dictionary' ? 'active' : ''}`} onClick={() => setTab('dictionary')}>
-          Словарь ({words.length})
+          Словарь ({scopedWords.length})
         </button>
         <button className={`tab ${tab === 'sync' ? 'active' : ''}`} onClick={() => setTab('sync')}>
           Синк

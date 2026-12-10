@@ -1,0 +1,9 @@
+name = "esl-sync-worker"
+main = "src/index.ts"
+compatibility_date = "2024-11-01"
+
+# Create KV namespace with: npx wrangler kv namespace create ESL_DICT_KV
+# Then replace the id below before running: npx wrangler deploy
+[[kv_namespaces]]
+binding = "ESL_DICT_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"

@@ -47,11 +47,14 @@ function getDefaultSettings(): ExtensionSettings {
       pauseOnHover: true,
       showSubtitleOverlay: true,
       subtitleMode: 'dual',
+      subtitleScale: 1,
+      subtitleOffset: { x: 0, y: 0 },
+      hideNativeSubtitles: true,
     },
     sites: {},
     sync: {
-      enabled: false,
-      provider: 'none',
+      enabled: true,
+      provider: 'cloudflare',
     },
   };
 }
@@ -85,6 +88,7 @@ async function init(): Promise<void> {
   await loadSettings();
   currentMode = currentSettings.ui.subtitleMode || 'dual';
   setupSubtitleBar();
+  updateNativeCaptionsVisibility();
   setupMainBridgeListener();
   setupMessageListener();
   setupGlobalClickDismiss();
@@ -115,6 +119,15 @@ async function loadSettings(): Promise<void> {
       resolve();
     });
   });
+}
+
+function updateNativeCaptionsVisibility(): void {
+  const shouldHide =
+    currentSettings.ui.hideNativeSubtitles !== false &&
+    currentSettings.ui.showSubtitleOverlay !== false &&
+    (subtitleBar?.isEnabled() ?? true) &&
+    (currentSubtitles.length > 0 || !!activeVideo);
+  document.documentElement.classList.toggle('esl-hide-native-captions', shouldHide);
 }
 
 function setupSubtitleBar(): void {
@@ -416,6 +429,7 @@ async function handleMessage(message: ExtensionMessage, _sender: chrome.runtime.
     case 'TOGGLE_OVERLAY': {
       const enabled = !!message.payload?.enabled;
       subtitleBar?.setEnabled(enabled);
+      updateNativeCaptionsVisibility();
       return { success: true, enabled };
     }
 
@@ -427,6 +441,9 @@ async function handleMessage(message: ExtensionMessage, _sender: chrome.runtime.
       };
       if (typeof message.payload?.ui?.showSubtitleOverlay === 'boolean') {
         subtitleBar?.setEnabled(message.payload.ui.showSubtitleOverlay);
+      }
+      if (typeof message.payload?.ui?.hideNativeSubtitles === 'boolean') {
+        updateNativeCaptionsVisibility();
       }
       if (message.payload?.ui?.subtitleMode) {
         currentMode = message.payload.ui.subtitleMode;

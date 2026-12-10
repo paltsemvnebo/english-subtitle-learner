@@ -150,13 +150,15 @@ export interface ExtensionSettings {
     subtitleScale?: number;
     /** Custom subtitle position offset from default bottom-center */
     subtitleOffset?: { x: number; y: number };
+    /** Hide native player captions when custom ESL overlay is active */
+    hideNativeSubtitles?: boolean;
   };
   /** Site-specific settings */
   sites: Record<string, SiteSettings>;
   /** Dictionary sync */
   sync: {
     enabled: boolean;
-    provider: 'supabase' | 'pocketbase' | 'github-gist' | 'none';
+    provider: 'cloudflare' | 'github-gist' | 'supabase' | 'pocketbase' | 'none';
     config?: Record<string, string>;
   };
 }

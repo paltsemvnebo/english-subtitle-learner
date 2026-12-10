@@ -9,6 +9,7 @@ import type {
 } from '../shared/types';
 import { getDefaultProvider } from '../shared/translation';
 import { syncWithGist } from '../shared/sync/gist';
+import { createSyncCode, syncWithCloudflare } from '../shared/sync/cloudflare';
 
 // Default settings
 const DEFAULT_SETTINGS: ExtensionSettings = {
@@ -27,11 +28,12 @@ const DEFAULT_SETTINGS: ExtensionSettings = {
     subtitleMode: 'dual',
     subtitleScale: 1,
     subtitleOffset: { x: 0, y: 0 },
+    hideNativeSubtitles: true,
   },
   sites: {},
   sync: {
-    enabled: false,
-    provider: 'none',
+    enabled: true,
+    provider: 'cloudflare',
   },
 };
 
@@ -152,6 +154,13 @@ async function handleMessage(message: ExtensionMessage, sender: chrome.runtime.M
       return { success: true, settings: settingsCache };
 
     case 'SYNC_NOW':
+      if (message.payload?.provider === 'cloudflare' || (!message.payload?.githubToken && settingsCache.sync?.provider === 'cloudflare')) {
+        return await syncDictionary({
+          provider: 'cloudflare',
+          syncCode: message.payload?.syncCode,
+          workerUrl: message.payload?.workerUrl,
+        });
+      }
       if (message.payload?.githubToken) {
         settingsCache = {
           ...settingsCache,
@@ -424,10 +433,55 @@ setInterval(async () => {
   }
 }, 5 * 60 * 1000); // Every 5 minutes
 
-async function syncDictionary(): Promise<{ success: boolean; count?: number; gistId?: string; error?: string }> {
+async function syncDictionary(override?: {
+  provider?: string;
+  syncCode?: string;
+  workerUrl?: string;
+}): Promise<{ success: boolean; count?: number; gistId?: string; syncCode?: string; error?: string }> {
+  const provider = override?.provider || settingsCache.sync?.provider;
+  if (!settingsCache.sync?.enabled && !override?.provider) {
+    return { success: false, error: 'Sync is disabled' };
+  }
+
+  if (provider === 'cloudflare') {
+    try {
+      const existingCode = override?.syncCode?.trim() || settingsCache.sync?.config?.syncCode?.trim();
+      const workerUrl = override?.workerUrl?.trim() || settingsCache.sync?.config?.workerUrl?.trim();
+
+      const result = existingCode
+        ? await syncWithCloudflare(existingCode, dictionaryCache, workerUrl)
+        : await createSyncCode(dictionaryCache, workerUrl);
+
+      dictionaryCache = result.words;
+      await saveDictionary();
+
+      if (result.code && result.code !== settingsCache.sync?.config?.syncCode) {
+        settingsCache = {
+          ...settingsCache,
+          sync: {
+            ...settingsCache.sync,
+            enabled: true,
+            provider: 'cloudflare',
+            config: {
+              ...(settingsCache.sync?.config || {}),
+              syncCode: result.code,
+              ...(workerUrl ? { workerUrl } : {}),
+            },
+          },
+        };
+        await saveSettings();
+      }
+
+      return { success: true, count: dictionaryCache.length, syncCode: result.code };
+    } catch (err: any) {
+      console.error('[ESL] Cloudflare sync failed:', err);
+      return { success: false, error: err?.message || 'Cloudflare sync failed' };
+    }
+  }
+
   const token = settingsCache.sync?.config?.githubToken;
-  if (!settingsCache.sync?.enabled || settingsCache.sync.provider !== 'github-gist' || !token) {
-    return { success: false, error: 'GitHub Gist sync is not configured' };
+  if (provider !== 'github-gist' || !token) {
+    return { success: false, error: 'Sync is not configured' };
   }
   try {
     const result = await syncWithGist(token, settingsCache.sync.config?.gistId, dictionaryCache);

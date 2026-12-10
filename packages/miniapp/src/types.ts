@@ -33,7 +33,16 @@ export interface SavedWord {
 }
 
 export interface SyncConfig {
+  syncCode?: string;
+  workerUrl?: string;
   githubToken?: string;
   gistId?: string;
   lastSyncedAt?: number;
+}
+
+export interface StudyStats {
+  streak: number;
+  lastStudyDate: string; // YYYY-MM-DD
+  reviewedToday: number;
+  totalReviewed: number;
 }

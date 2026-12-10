@@ -1,6 +1,6 @@
 /** Telegram CloudStorage wrapper with automatic 3.5KB chunking + localStorage fallback */
 
-import type { SavedWord, SyncConfig } from '../types';
+import type { SavedWord, StudyStats, SyncConfig } from '../types';
 
 interface TgCloudStorage {
   setItem(key: string, value: string, cb?: (err: Error | null, ok?: boolean) => void): void;
@@ -37,6 +37,7 @@ const CHUNK_SIZE = 3500;
 const META_KEY = 'esl_words_meta';
 const CHUNK_PREFIX = 'esl_words_c_';
 const SYNC_KEY = 'esl_sync_cfg';
+const STATS_KEY = 'esl_study_stats';
 
 export async function loadWordsFromStorage(): Promise<SavedWord[]> {
   try {
@@ -83,4 +84,52 @@ export async function loadSyncConfig(): Promise<SyncConfig> {
 
 export async function saveSyncConfig(cfg: SyncConfig): Promise<void> {
   await cloudSet(SYNC_KEY, JSON.stringify(cfg));
+}
+
+function getTodayStr(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getYesterdayStr(): string {
+  return new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+}
+
+export async function loadStudyStats(): Promise<StudyStats> {
+  try {
+    const raw = await cloudGet(STATS_KEY);
+    const parsed: StudyStats = raw
+      ? JSON.parse(raw)
+      : { streak: 0, lastStudyDate: '', reviewedToday: 0, totalReviewed: 0 };
+    const today = getTodayStr();
+    if (parsed.lastStudyDate !== today) {
+      return {
+        ...parsed,
+        reviewedToday: 0,
+        streak: parsed.lastStudyDate === getYesterdayStr() ? parsed.streak : 0,
+      };
+    }
+    return parsed;
+  } catch {
+    return { streak: 0, lastStudyDate: '', reviewedToday: 0, totalReviewed: 0 };
+  }
+}
+
+export async function recordStudyReview(prev: StudyStats): Promise<StudyStats> {
+  const today = getTodayStr();
+  const yesterday = getYesterdayStr();
+  const nextStreak =
+    prev.lastStudyDate === today
+      ? Math.max(1, prev.streak)
+      : prev.lastStudyDate === yesterday
+        ? prev.streak + 1
+        : 1;
+
+  const next: StudyStats = {
+    streak: nextStreak,
+    lastStudyDate: today,
+    reviewedToday: prev.lastStudyDate === today ? prev.reviewedToday + 1 : 1,
+    totalReviewed: (prev.totalReviewed || 0) + 1,
+  };
+  await cloudSet(STATS_KEY, JSON.stringify(next));
+  return next;
 }

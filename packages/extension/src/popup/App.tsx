@@ -407,9 +407,6 @@ export function PopupApp() {
 
       {/* Footer */}
       <footer className="popup-footer">
-        <button className="footer-btn" onClick={() => chrome.runtime.openOptionsPage()}>
-          Настройки
-        </button>
         <button
           className="footer-btn"
           onClick={() => chrome.tabs.create({ url: 'https://t.me/lyazgin_esl_bot' })}
@@ -601,32 +598,119 @@ function SettingsTab({
   onSettingChange,
   onNestedSettingChange,
 }: any) {
+  const [syncMsg, setSyncMsg] = useState('');
+  const [syncing, setSyncing] = useState(false);
+
   if (!settings) return <div>Загрузка настроек...</div>;
+
+  const syncCode = settings.sync?.config?.syncCode || '';
+
+  const handleCloudflareSync = async () => {
+    setSyncing(true);
+    setSyncMsg('');
+    chrome.runtime.sendMessage(
+      {
+        type: 'SYNC_NOW',
+        payload: {
+          provider: 'cloudflare',
+          syncCode,
+          workerUrl: settings.sync?.config?.workerUrl,
+        },
+        requestId: Date.now().toString(),
+        timestamp: Date.now(),
+      },
+      (res) => {
+        setSyncing(false);
+        if (res?.success) {
+          if (res.syncCode && res.syncCode !== syncCode) {
+            onNestedSettingChange('sync', 'config', {
+              ...(settings.sync?.config || {}),
+              syncCode: res.syncCode,
+            });
+          }
+          setSyncMsg(`Готово! Синхронизировано слов: ${res.count}`);
+        } else {
+          setSyncMsg(`Ошибка: ${res?.error || 'не удалось подключиться к серверу синка'}`);
+        }
+      }
+    );
+  };
 
   return (
     <div>
+      {/* Primary Telegram 6-digit Sync Card */}
       <div className="settings-section">
-        <span className="settings-label">Переводчик</span>
-        <div className="settings-row">
-          <div className="settings-info">
-            <span className="settings-name">Провайдер</span>
-            <span className="settings-desc">Сервис для перевода слов</span>
+        <span className="settings-label">Синхронизация с Telegram</span>
+        <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--bg-secondary)', border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+            Введи этот 6-значный код один раз в боте <b>@lyazgin_esl_bot</b> — слова из сериалов появятся в карточках на телефоне.
           </div>
-          <select
-            className="select"
-            value={settings.translationProvider}
-            onChange={(e) => onSettingChange('translationProvider', e.target.value)}
-          >
-            <option value="google">Google Translate (бесплатно, без ключа)</option>
-            <option value="libretranslate">LibreTranslate</option>
-            <option value="deepl">DeepL (нужен API ключ)</option>
-            <option value="yandex">Яндекс.Переводчик (нужен API ключ)</option>
-          </select>
+
+          {syncCode ? (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg)', border: '1px solid var(--primary)' }}>
+              <span style={{ fontSize: '20px', fontWeight: 800, letterSpacing: '4px', color: 'var(--primary)' }}>
+                {syncCode}
+              </span>
+              <button
+                className="footer-btn"
+                style={{ flex: 'none', padding: '4px 10px', fontSize: '12px' }}
+                onClick={() => {
+                  navigator.clipboard.writeText(syncCode);
+                  setSyncMsg('Код скопирован!');
+                }}
+              >
+                Копировать
+              </button>
+            </div>
+          ) : (
+            <input
+              type="text"
+              className="select"
+              placeholder="Есть код? Введите 6 цифр или нажмите ниже"
+              maxLength={6}
+              value={syncCode}
+              onChange={(e) =>
+                onNestedSettingChange('sync', 'config', {
+                  ...(settings.sync?.config || {}),
+                  syncCode: e.target.value.replace(/\D/g, ''),
+                })
+              }
+            />
+          )}
+
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              className="footer-btn primary"
+              style={{ flex: 1 }}
+              disabled={syncing}
+              onClick={handleCloudflareSync}
+            >
+              {syncing ? 'Синхронизация...' : syncCode ? 'Синхронизировать' : 'Получить 6-значный код'}
+            </button>
+            <button
+              className="footer-btn"
+              style={{ flex: 'none' }}
+              onClick={() => chrome.tabs.create({ url: 'https://t.me/lyazgin_esl_bot' })}
+            >
+              Открыть бота
+            </button>
+          </div>
+
+          {syncMsg && (
+            <div style={{ fontSize: '12px', color: syncMsg.startsWith('Ошибка') ? 'var(--error)' : 'var(--success)' }}>
+              {syncMsg}
+            </div>
+          )}
         </div>
+      </div>
+
+      {/* Essential User Preferences */}
+      <div className="settings-section">
+        <span className="settings-label">Основное</span>
         <div className="settings-row">
           <div className="settings-info">
-            <span className="settings-name">Целевой язык</span>
-            <span className="settings-desc">На какой язык переводить</span>
+            <span className="settings-name">Язык перевода</span>
+            <span className="settings-desc">На какой язык переводить слова</span>
           </div>
           <select
             className="select"
@@ -642,68 +726,15 @@ function SettingsTab({
         </div>
         <div className="settings-row">
           <div className="settings-info">
-            <span className="settings-name">Исходный язык</span>
-            <span className="settings-desc">Язык субтитров (auto = автоопределение)</span>
-          </div>
-          <select
-            className="select"
-            value={settings.sourceLanguage}
-            onChange={(e) => onSettingChange('sourceLanguage', e.target.value)}
-          >
-            <option value="auto">Автоопределение</option>
-            <option value="en">English</option>
-            <option value="ru">Русский</option>
-          </select>
-        </div>
-      </div>
-
-      <div className="settings-section">
-        <span className="settings-label">Интерфейс</span>
-        <div className="settings-row">
-          <div className="settings-info">
-            <span className="settings-name">Тема</span>
-            <span className="settings-desc">Внешний вид расширения</span>
-          </div>
-          <select
-            className="select"
-            value={settings.ui.theme}
-            onChange={(e) => onNestedSettingChange('ui', 'theme', e.target.value)}
-          >
-            <option value="system">Системная</option>
-            <option value="light">Светлая</option>
-            <option value="dark">Тёмная</option>
-          </select>
-        </div>
-        <div className="settings-row">
-          <div className="settings-info">
-            <span className="settings-name">Триггер перевода</span>
-            <span className="settings-desc">Как показывать перевод слова</span>
-          </div>
-          <select
-            className="select"
-            value={settings.ui.trigger}
-            onChange={(e) => onNestedSettingChange('ui', 'trigger', e.target.value)}
-          >
-            <option value="click">По клику</option>
-            <option value="hover">При наведении</option>
-            <option value="double-click">По двойному клику</option>
-          </select>
-        </div>
-        <div className="settings-row">
-          <div className="settings-info">
-            <span className="settings-name">Размер шрифта</span>
-            <span className="settings-desc">Размер текста в подсказке</span>
+            <span className="settings-name">Пауза при наведении</span>
+            <span className="settings-desc">Останавливать кадр, когда курсор на субтитрах</span>
           </div>
           <input
-            type="range"
-            min="12"
-            max="18"
-            step="1"
-            value={settings.ui.fontSize}
-            onChange={(e) => onNestedSettingChange('ui', 'fontSize', parseInt(e.target.value))}
-            style={{ width: '100px' }}
+            type="checkbox"
+            className="toggle"
+            checked={settings.ui.pauseOnHover ?? true}
+            onChange={(e) => onNestedSettingChange('ui', 'pauseOnHover', e.target.checked)}
           />
-          <span style={{ width: '30px', textAlign: 'right' }}>{settings.ui.fontSize}px</span>
         </div>
         <div className="settings-row">
           <div className="settings-info">
@@ -719,192 +750,154 @@ function SettingsTab({
         </div>
         <div className="settings-row">
           <div className="settings-info">
-            <span className="settings-name">Пауза при наведении</span>
-            <span className="settings-desc">Останавливать кадр, когда курсор на субтитрах</span>
+            <span className="settings-name">Скрывать родные субтитры</span>
+            <span className="settings-desc">Убирать стандартные субтитры плеера, чтобы не двоились</span>
           </div>
           <input
             type="checkbox"
             className="toggle"
-            checked={settings.ui.pauseOnHover ?? true}
-            onChange={(e) => onNestedSettingChange('ui', 'pauseOnHover', e.target.checked)}
+            checked={settings.ui.hideNativeSubtitles ?? true}
+            onChange={(e) => onNestedSettingChange('ui', 'hideNativeSubtitles', e.target.checked)}
           />
         </div>
       </div>
 
-      <div className="settings-section">
-        <span className="settings-label">Синхронизация</span>
-        <div className="settings-row">
-          <div className="settings-info">
-            <span className="settings-name">Включить синхронизацию</span>
-            <span className="settings-desc">Синхронизировать словарь между устройствами</span>
-          </div>
-          <input
-            type="checkbox"
-            className="toggle"
-            checked={settings.sync.enabled}
-            onChange={(e) => onNestedSettingChange('sync', 'enabled', e.target.checked)}
-          />
-        </div>
-        {settings.sync.enabled && (
-          <>
-            <div className="settings-row">
-              <div className="settings-info">
-                <span className="settings-name">Провайдер синхронизации</span>
-                <span className="settings-desc">Без сервера, через ваш GitHub</span>
-              </div>
-              <select
-                className="select"
-                value={settings.sync.provider}
-                onChange={(e) => onNestedSettingChange('sync', 'provider', e.target.value)}
-              >
-                <option value="github-gist">GitHub Gist (рекомендуется)</option>
-                <option value="none">Выключен</option>
-              </select>
+      {/* Collapsible Advanced Settings */}
+      <details className="settings-section" style={{ marginTop: '8px' }}>
+        <summary className="settings-label" style={{ cursor: 'pointer', userSelect: 'none' }}>
+          Продвинутые настройки (API / GitHub Gist)
+        </summary>
+        <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">Провайдер перевода</span>
+              <span className="settings-desc">По умолчанию Google (без ключа)</span>
             </div>
-            {settings.sync.provider === 'github-gist' && (
-              <>
-                <div className="settings-row">
-                  <div className="settings-info">
-                    <span className="settings-name">GitHub Token</span>
-                    <span className="settings-desc">Classic token с правом gist</span>
-                  </div>
-                  <input
-                    type="password"
-                    className="select"
-                    style={{ flex: 1, maxWidth: '180px' }}
-                    placeholder="ghp_..."
-                    value={settings.sync.config?.githubToken || ''}
-                    onChange={(e) =>
-                      onNestedSettingChange('sync', 'config', {
-                        ...(settings.sync.config || {}),
-                        githubToken: e.target.value,
-                      })
-                    }
-                  />
+            <select
+              className="select"
+              value={settings.translationProvider}
+              onChange={(e) => onSettingChange('translationProvider', e.target.value)}
+            >
+              <option value="google">Google Translate (бесплатно)</option>
+              <option value="libretranslate">LibreTranslate</option>
+              <option value="deepl">DeepL (API ключ)</option>
+              <option value="yandex">Яндекс (API ключ)</option>
+            </select>
+          </div>
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">Способ синка</span>
+            </div>
+            <select
+              className="select"
+              value={settings.sync.provider}
+              onChange={(e) => onNestedSettingChange('sync', 'provider', e.target.value)}
+            >
+              <option value="cloudflare">6-значный код (Cloudflare)</option>
+              <option value="github-gist">GitHub Gist (свой токен)</option>
+              <option value="none">Выключен</option>
+            </select>
+          </div>
+          {settings.sync.provider === 'github-gist' && (
+            <>
+              <div className="settings-row">
+                <div className="settings-info">
+                  <span className="settings-name">GitHub Token</span>
                 </div>
-                <div className="settings-row">
-                  <div className="settings-info">
-                    <span className="settings-name">Gist ID</span>
-                    <span className="settings-desc">Оставьте пустым — создастся сам</span>
-                  </div>
-                  <input
-                    type="text"
-                    className="select"
-                    style={{ flex: 1, maxWidth: '180px' }}
-                    placeholder="Авто"
-                    value={settings.sync.config?.gistId || ''}
-                    onChange={(e) =>
-                      onNestedSettingChange('sync', 'config', {
-                        ...(settings.sync.config || {}),
-                        gistId: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-                <div className="settings-row">
-                  <button
-                    className="footer-btn primary"
-                    style={{ width: '100%' }}
-                    onClick={async () => {
-                      const token = settings.sync.config?.githubToken || '';
-                      const gistId = settings.sync.config?.gistId || '';
-                      chrome.runtime.sendMessage(
-                        {
-                          type: 'SYNC_NOW',
-                          payload: { githubToken: token, gistId },
-                          requestId: Date.now().toString(),
-                          timestamp: Date.now(),
-                        },
-                        async (res) => {
-                          if (res?.success) {
-                            alert(`Синхронизировано слов: ${res.count}\nGist ID: ${res.gistId}`);
-                            return;
-                          }
-                          // Fallback if Chrome kept an older Service Worker in memory before reload
-                          if (res?.error === 'Unknown message type' || chrome.runtime.lastError) {
-                            try {
-                              const dictRes = await new Promise<any>((resolve) =>
-                                chrome.runtime.sendMessage({ type: 'GET_DICTIONARY', payload: { limit: 10000 }, requestId: Date.now().toString(), timestamp: Date.now() }, resolve)
-                              );
-                              const localWords: SavedWord[] = dictRes?.words || dictRes?.payload?.words || [];
-                              const synced = await syncWithGist(token, gistId, localWords);
-                              await new Promise<void>((resolve) =>
-                                chrome.runtime.sendMessage(
-                                  { type: 'IMPORT_DICTIONARY', payload: JSON.stringify(synced.words), requestId: Date.now().toString(), timestamp: Date.now() },
-                                  () => resolve()
-                                )
-                              );
-                              onNestedSettingChange('sync', 'config', {
-                                ...(settings.sync.config || {}),
-                                githubToken: token,
-                                gistId: synced.gistId,
-                              });
-                              alert(`Синхронизировано слов: ${synced.words.length}\nGist ID: ${synced.gistId}`);
-                              return;
-                            } catch (err: any) {
-                              alert(`Ошибка синка: ${err?.message || 'проверьте токен'}`);
-                              return;
-                            }
-                          }
-                          alert(`Ошибка синка: ${res?.error || 'проверьте токен'}`);
+                <input
+                  type="password"
+                  className="select"
+                  style={{ flex: 1, maxWidth: '180px' }}
+                  placeholder="ghp_..."
+                  value={settings.sync.config?.githubToken || ''}
+                  onChange={(e) =>
+                    onNestedSettingChange('sync', 'config', {
+                      ...(settings.sync.config || {}),
+                      githubToken: e.target.value,
+                    })
+                  }
+                />
+              </div>
+              <div className="settings-row">
+                <button
+                  className="footer-btn primary"
+                  style={{ width: '100%' }}
+                  onClick={async () => {
+                    const token = settings.sync.config?.githubToken || '';
+                    const gistId = settings.sync.config?.gistId || '';
+                    chrome.runtime.sendMessage(
+                      { type: 'SYNC_NOW', payload: { githubToken: token, gistId }, requestId: Date.now().toString(), timestamp: Date.now() },
+                      async (res) => {
+                        if (res?.success) {
+                          setSyncMsg(`Gist синхронизирован: ${res.count} слов`);
+                          return;
                         }
-                      );
-                    }}
-                  >
-                    Синхронизировать с GitHub Gist сейчас
-                  </button>
-                </div>
-              </>
-            )}
-          </>
-        )}
-      </div>
-
-      <div className="settings-section">
-        <span className="settings-label">API Ключи</span>
-        <div className="settings-row">
-          <div className="settings-info">
-            <span className="settings-name">DeepL API Key</span>
-            <span className="settings-desc">Получить на deepl.com/pro-api</span>
+                        try {
+                          const dictRes = await new Promise<any>((resolve) =>
+                            chrome.runtime.sendMessage({ type: 'GET_DICTIONARY', payload: { limit: 10000 }, requestId: Date.now().toString(), timestamp: Date.now() }, resolve)
+                          );
+                          const localWords: SavedWord[] = dictRes?.words || dictRes?.payload?.words || [];
+                          const synced = await syncWithGist(token, gistId, localWords);
+                          await new Promise<void>((resolve) =>
+                            chrome.runtime.sendMessage(
+                              { type: 'IMPORT_DICTIONARY', payload: JSON.stringify(synced.words), requestId: Date.now().toString(), timestamp: Date.now() },
+                              () => resolve()
+                            )
+                          );
+                          setSyncMsg(`Gist синхронизирован: ${synced.words.length} слов`);
+                        } catch (err: any) {
+                          setSyncMsg(`Ошибка: ${err?.message || 'проверьте токен'}`);
+                        }
+                      }
+                    );
+                  }}
+                >
+                  Синхронизировать с Gist
+                </button>
+              </div>
+            </>
+          )}
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">DeepL API Key</span>
+            </div>
+            <input
+              type="password"
+              className="select"
+              style={{ flex: 1, maxWidth: '180px' }}
+              placeholder="Опционально"
+              value={settings.apiKeys.deepl || ''}
+              onChange={(e) => onNestedSettingChange('apiKeys', 'deepl', e.target.value)}
+            />
           </div>
-          <input
-            type="password"
-            className="select"
-            style={{ flex: 1, maxWidth: '200px' }}
-            placeholder="Введите ключ..."
-            value={settings.apiKeys.deepl || ''}
-            onChange={(e) => onNestedSettingChange('apiKeys', 'deepl', e.target.value)}
-          />
-        </div>
-        <div className="settings-row">
-          <div className="settings-info">
-            <span className="settings-name">Яндекс API Key</span>
-            <span className="settings-desc">Получить на translate.yandex.ru/developers</span>
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">Яндекс API Key</span>
+            </div>
+            <input
+              type="password"
+              className="select"
+              style={{ flex: 1, maxWidth: '180px' }}
+              placeholder="Опционально"
+              value={settings.apiKeys.yandex || ''}
+              onChange={(e) => onNestedSettingChange('apiKeys', 'yandex', e.target.value)}
+            />
           </div>
-          <input
-            type="password"
-            className="select"
-            style={{ flex: 1, maxWidth: '200px' }}
-            placeholder="Введите ключ..."
-            value={settings.apiKeys.yandex || ''}
-            onChange={(e) => onNestedSettingChange('apiKeys', 'yandex', e.target.value)}
-          />
-        </div>
-        <div className="settings-row">
-          <div className="settings-info">
-            <span className="settings-name">LibreTranslate URL</span>
-            <span className="settings-desc">Свой сервер (например, https://translate.example.com)</span>
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">LibreTranslate URL</span>
+            </div>
+            <input
+              type="text"
+              className="select"
+              style={{ flex: 1, maxWidth: '180px' }}
+              placeholder="https://libretranslate.de"
+              value={settings.apiKeys.libretranslateUrl || ''}
+              onChange={(e) => onNestedSettingChange('apiKeys', 'libretranslateUrl', e.target.value)}
+            />
           </div>
-          <input
-            type="text"
-            className="select"
-            style={{ flex: 1, maxWidth: '200px' }}
-            placeholder="https://libretranslate.de"
-            value={settings.apiKeys.libretranslateUrl || ''}
-            onChange={(e) => onNestedSettingChange('apiKeys', 'libretranslateUrl', e.target.value)}
-          />
         </div>
-      </div>
+      </details>
     </div>
   );
 }

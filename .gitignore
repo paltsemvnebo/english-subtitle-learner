@@ -3,5 +3,6 @@ dist/
 .turbo/
 .DS_Store
 *.log
+*.zip
 *.tsbuildinfo
 packages/*/dist/

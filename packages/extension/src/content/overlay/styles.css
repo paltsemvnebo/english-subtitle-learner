@@ -622,3 +622,14 @@
   user-select: none;
   transition: none;
 }
+
+/* Hide native player captions when ESL overlay is active */
+html.esl-hide-native-captions .ytp-caption-window-container,
+html.esl-hide-native-captions .vjs-text-track-display,
+html.esl-hide-native-captions .jw-captions,
+html.esl-hide-native-captions .plyr__captions,
+html.esl-hide-native-captions .art-subtitle,
+html.esl-hide-native-captions .dplayer-subtitle {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}

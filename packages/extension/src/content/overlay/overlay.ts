@@ -151,9 +151,12 @@ export class TranslationOverlay {
     this.tooltip.innerHTML = `
       <div class="esl-tooltip__header">
         <span class="esl-tooltip__word">${this.escapeHtml(word)}</span>
-        ${translation.sourceLang !== translation.targetLang ? `
-          <span class="esl-tooltip__phonetic">${translation.sourceLang} → ${translation.targetLang}</span>
-        ` : ''}
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" class="esl-action-speak" title="Произнести (en-US)" style="border:none;background:rgba(148,163,184,0.16);color:#e2e8f0;border-radius:6px;padding:3px 7px;cursor:pointer;font-size:13px;line-height:1;">🔊</button>
+          ${translation.sourceLang !== translation.targetLang ? `
+            <span class="esl-tooltip__phonetic">${translation.sourceLang} → ${translation.targetLang}</span>
+          ` : ''}
+        </div>
       </div>
       <div class="esl-tooltip__translation">${this.escapeHtml(translation.translatedText)}</div>
       ${definitionsHtml}
@@ -167,6 +170,16 @@ export class TranslationOverlay {
     `;
 
     // Attach event listeners
+    this.tooltip.querySelector('.esl-action-speak')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(word);
+        utter.lang = 'en-US';
+        window.speechSynthesis.speak(utter);
+      } catch {}
+    });
+
     this.tooltip.querySelector('.esl-action-save')?.addEventListener('click', () => {
       if (!isSaved && this.onAction) {
         this.onAction('save', word);
