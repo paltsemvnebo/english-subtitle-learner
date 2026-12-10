@@ -330,16 +330,13 @@
   padding: 0 2px;
 }
 
-/* Interactive Subtitle Bar */
+/* Interactive Subtitle Bar (positioned by <esl-subtitle-host>) */
 #esl-subtitle-bar.esl-subtitle-bar {
-  position: absolute;
-  left: 50% !important;
-  bottom: calc(58px * var(--esl-auto-scale, 1)) !important;
-  transform: translate(calc(-50% + var(--esl-offset-x, 0px)), var(--esl-offset-y, 0px));
+  position: relative !important;
   z-index: 2147483647 !important;
   width: max-content !important;
-  max-width: min(calc(100% - 96px), 840px) !important;
-  margin: 0 !important;
+  max-width: 100% !important;
+  margin: 0 auto !important;
   padding: calc(8px * var(--esl-scale, 1)) calc(16px * var(--esl-scale, 1)) !important;
   border-radius: 10px !important;
   border: 1px solid rgba(255, 255, 255, 0.12) !important;
@@ -378,13 +375,10 @@
 
 /* Top-right collapsible controls (draggable launcher circle 'E' + auto-collapsing bar) */
 #esl-controls-top-right.esl-controls-top-right {
-  position: absolute;
-  top: 12px;
-  right: 12px;
+  position: relative !important;
   width: 32px !important;
   height: 32px !important;
   z-index: 2147483647 !important;
-  transform: translate(var(--esl-ctrl-x, 0px), var(--esl-ctrl-y, 0px));
   pointer-events: none;
   box-sizing: border-box !important;
 }

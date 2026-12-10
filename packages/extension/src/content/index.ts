@@ -147,7 +147,7 @@ function setupSubtitleBar(): void {
           pausedByHover = true;
         }
       } else {
-        const tooltipVisible = !!document.querySelector('.esl-overlay.visible');
+        const tooltipVisible = getOverlay(currentSettings).isVisible();
         if (pausedByHover && !tooltipVisible && !pausedByOverlay && activeVideo.paused) {
           pausedByHover = false;
           activeVideo.play().catch(() => {});
@@ -978,11 +978,11 @@ function setupGlobalClickDismiss(): void {
     if (Date.now() < suppressOutsideClickUntil) return;
     const target = e.target as HTMLElement | null;
     if (!target) return;
-    if (target.closest('.esl-overlay') || subtitleBar?.containsElement(target)) {
+    const overlay = getOverlay(currentSettings);
+    if (overlay.containsElement(target) || subtitleBar?.containsElement(target)) {
       return;
     }
-    const overlayEl = document.querySelector('.esl-overlay.visible');
-    if (overlayEl) {
+    if (overlay.isVisible()) {
       closeOverlay();
     }
   });

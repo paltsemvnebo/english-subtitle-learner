@@ -2,6 +2,7 @@
 
 import type { SubtitleCue } from '../../shared/types';
 import { getHighlighter } from './overlay';
+import { createShadowWidget } from './shadow-host';
 
 export type SubtitleDisplayMode = 'dual' | 'en' | 'ru';
 
@@ -17,10 +18,14 @@ export interface SubtitleBarOptions {
 }
 
 export class SubtitleBar {
+  private barHost: HTMLElement;
+  private barShadow: ShadowRoot;
   private bar: HTMLDivElement;
   private contentEl: HTMLDivElement;
   private prevBtn: HTMLButtonElement;
   private nextBtn: HTMLButtonElement;
+  private controlsHost: HTMLElement;
+  private controlsShadow: ShadowRoot;
   private controls: HTMLDivElement;
   private launcherBtn: HTMLButtonElement;
   private drawer: HTMLDivElement;
@@ -66,6 +71,11 @@ export class SubtitleBar {
     this.onScaleChange = options.onScaleChange;
     this.onOffsetChange = options.onOffsetChange;
     this.onControlsOffsetChange = options.onControlsOffsetChange;
+
+    const barWidget = createShadowWidget('esl-subtitle-host');
+    this.barHost = barWidget.host;
+    this.barShadow = barWidget.shadow;
+    this.initBarHostStyles();
 
     this.bar = document.createElement('div');
     this.bar.id = 'esl-subtitle-bar';
@@ -115,6 +125,12 @@ export class SubtitleBar {
     this.bar.appendChild(this.prevBtn);
     this.bar.appendChild(this.contentEl);
     this.bar.appendChild(this.nextBtn);
+    this.barShadow.appendChild(this.bar);
+
+    const controlsWidget = createShadowWidget('esl-controls-host');
+    this.controlsHost = controlsWidget.host;
+    this.controlsShadow = controlsWidget.shadow;
+    this.initControlsHostStyles();
 
     this.controls = document.createElement('div');
     this.controls.id = 'esl-controls-top-right';
@@ -219,10 +235,40 @@ export class SubtitleBar {
 
     this.controls.appendChild(this.drawer);
     this.controls.appendChild(this.launcherBtn);
+    this.controlsShadow.appendChild(this.controls);
     this.setupControlsDragging();
 
     this.boundHandleFullscreen = () => this.mountToTarget();
     document.addEventListener('fullscreenchange', this.boundHandleFullscreen);
+  }
+
+  private initBarHostStyles(): void {
+    const s = this.barHost.style;
+    s.setProperty('display', 'none', 'important');
+    s.setProperty('left', '50%', 'important');
+    s.setProperty('bottom', 'calc(58px * var(--esl-auto-scale, 1))', 'important');
+    s.setProperty('transform', 'translate(calc(-50% + var(--esl-offset-x, 0px)), var(--esl-offset-y, 0px))', 'important');
+    s.setProperty('width', 'max-content', 'important');
+    s.setProperty('max-width', 'min(calc(100% - 96px), 840px)', 'important');
+    s.setProperty('z-index', '2147483647', 'important');
+    s.setProperty('pointer-events', 'none', 'important');
+  }
+
+  private initControlsHostStyles(): void {
+    const s = this.controlsHost.style;
+    s.setProperty('display', 'block', 'important');
+    s.setProperty('top', '12px', 'important');
+    s.setProperty('right', '12px', 'important');
+    s.setProperty('width', '32px', 'important');
+    s.setProperty('height', '32px', 'important');
+    s.setProperty('transform', 'translate(var(--esl-ctrl-x, 0px), var(--esl-ctrl-y, 0px))', 'important');
+    s.setProperty('z-index', '2147483647', 'important');
+    s.setProperty('pointer-events', 'none', 'important');
+  }
+
+  private setBarVisible(visible: boolean): void {
+    this.bar.classList.toggle('hidden', !visible);
+    this.barHost.style.setProperty('display', visible ? 'block' : 'none', 'important');
   }
 
   attachToVideo(video: HTMLVideoElement): void {
@@ -251,6 +297,7 @@ export class SubtitleBar {
   private applyEffectiveScale(): void {
     const effective = Math.round(this.scale * this.autoScale * 100) / 100;
     const navScale = Math.round(Math.min(1, Math.max(0.78, this.autoScale)) * 100) / 100;
+    this.barHost.style.setProperty('--esl-auto-scale', String(this.autoScale));
     this.bar.style.setProperty('--esl-scale', String(effective));
     this.bar.style.setProperty('--esl-auto-scale', String(this.autoScale));
     this.bar.style.setProperty('--esl-nav-scale', String(navScale));
@@ -280,15 +327,15 @@ export class SubtitleBar {
 
   setOffset(offset: { x: number; y: number }): void {
     this.offset = { x: offset.x || 0, y: offset.y || 0 };
-    this.bar.style.setProperty('--esl-offset-x', `${this.offset.x}px`);
-    this.bar.style.setProperty('--esl-offset-y', `${this.offset.y}px`);
+    this.barHost.style.setProperty('--esl-offset-x', `${this.offset.x}px`);
+    this.barHost.style.setProperty('--esl-offset-y', `${this.offset.y}px`);
   }
 
   setControlsOffset(offset: { x: number; y: number }): void {
     const clamped = this.clampControlsOffset(offset);
     this.controlsOffset = clamped;
-    this.controls.style.setProperty('--esl-ctrl-x', `${clamped.x}px`);
-    this.controls.style.setProperty('--esl-ctrl-y', `${clamped.y}px`);
+    this.controlsHost.style.setProperty('--esl-ctrl-x', `${clamped.x}px`);
+    this.controlsHost.style.setProperty('--esl-ctrl-y', `${clamped.y}px`);
     this.updateControlsDrawerSide(clamped.x);
   }
 
@@ -481,7 +528,7 @@ export class SubtitleBar {
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) {
-      this.bar.classList.add('hidden');
+      this.setBarVisible(false);
       this.pill.textContent = 'ESL: скрыто';
     } else {
       this.pill.textContent = this.hasSubtitles ? 'ESL: активны' : 'ESL: включите CC';
@@ -523,12 +570,20 @@ export class SubtitleBar {
   }
 
   containsElement(target: Node | null): boolean {
-    return !!target && (this.bar.contains(target) || this.controls.contains(target));
+    return (
+      !!target &&
+      (target === this.barHost ||
+        target === this.controlsHost ||
+        this.barHost.contains(target) ||
+        this.controlsHost.contains(target) ||
+        this.barShadow.contains(target) ||
+        this.controlsShadow.contains(target))
+    );
   }
 
   private renderCurrent(): void {
     if (!this.enabled) {
-      this.bar.classList.add('hidden');
+      this.setBarVisible(false);
       return;
     }
 
@@ -536,7 +591,7 @@ export class SubtitleBar {
     const showRu = (this.mode === 'dual' || this.mode === 'ru') && !!this.currentRuText;
 
     if (!showEn && !showRu) {
-      this.bar.classList.add('hidden');
+      this.setBarVisible(false);
       this.contentEl.innerHTML = '';
       return;
     }
@@ -556,7 +611,7 @@ export class SubtitleBar {
     }
 
     this.contentEl.innerHTML = html;
-    this.bar.classList.remove('hidden');
+    this.setBarVisible(true);
 
     if (showEn && this.currentEnCue) {
       const cueForClick = this.currentEnCue;
@@ -577,7 +632,7 @@ export class SubtitleBar {
 
   private handleMouseUp(e: MouseEvent): void {
     if (!this.currentEnCue || !this.onPhraseSelect) return;
-    const sel = window.getSelection();
+    const sel: Selection | null = (this.barShadow as any).getSelection?.() || window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
 
     const range = sel.getRangeAt(0);
@@ -645,10 +700,10 @@ export class SubtitleBar {
   private mountToTarget(): void {
     const fsEl = document.fullscreenElement as HTMLElement | null;
     if (fsEl) {
-      if (this.bar.parentElement !== fsEl) fsEl.appendChild(this.bar);
-      if (this.controls.parentElement !== fsEl) fsEl.appendChild(this.controls);
-      this.bar.style.position = 'fixed';
-      this.controls.style.position = 'fixed';
+      if (this.barHost.parentElement !== fsEl) fsEl.appendChild(this.barHost);
+      if (this.controlsHost.parentElement !== fsEl) fsEl.appendChild(this.controlsHost);
+      this.barHost.style.setProperty('position', 'fixed', 'important');
+      this.controlsHost.style.setProperty('position', 'fixed', 'important');
       this.observeContainer(fsEl);
       this.updateResponsiveLayout();
       return;
@@ -660,20 +715,20 @@ export class SubtitleBar {
       if (style.position === 'static') {
         container.style.position = 'relative';
       }
-      if (this.bar.parentElement !== container) container.appendChild(this.bar);
-      if (this.controls.parentElement !== container) container.appendChild(this.controls);
-      this.bar.style.position = 'absolute';
-      this.controls.style.position = 'absolute';
+      if (this.barHost.parentElement !== container) container.appendChild(this.barHost);
+      if (this.controlsHost.parentElement !== container) container.appendChild(this.controlsHost);
+      this.barHost.style.setProperty('position', 'absolute', 'important');
+      this.controlsHost.style.setProperty('position', 'absolute', 'important');
       this.observeContainer(container);
       this.updateResponsiveLayout();
       return;
     }
 
     if (document.body) {
-      if (this.bar.parentElement !== document.body) document.body.appendChild(this.bar);
-      if (this.controls.parentElement !== document.body) document.body.appendChild(this.controls);
-      this.bar.style.position = 'fixed';
-      this.controls.style.position = 'fixed';
+      if (this.barHost.parentElement !== document.body) document.body.appendChild(this.barHost);
+      if (this.controlsHost.parentElement !== document.body) document.body.appendChild(this.controlsHost);
+      this.barHost.style.setProperty('position', 'fixed', 'important');
+      this.controlsHost.style.setProperty('position', 'fixed', 'important');
       this.observeContainer(document.body);
       this.updateResponsiveLayout();
     }
@@ -689,7 +744,7 @@ export class SubtitleBar {
       this.hoverLeaveTimer = null;
     }
     document.removeEventListener('fullscreenchange', this.boundHandleFullscreen);
-    this.bar.remove();
-    this.controls.remove();
+    this.barHost.remove();
+    this.controlsHost.remove();
   }
 }

@@ -1,25 +1,7 @@
 /** Overlay tooltip for word translation */
 
 import type { TranslationResult, DictionaryDefinition, ExtensionSettings } from '../../shared/types';
-
-// Inject styles once
-let stylesInjected = false;
-
-function injectStyles(): void {
-  if (stylesInjected) return;
-  try {
-    // In development, we'll inject via CSS import; in production, inline
-    if (typeof document !== 'undefined') {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = chrome.runtime.getURL('src/content/overlay/styles.css');
-      document.head.appendChild(link);
-      stylesInjected = true;
-    }
-  } catch {
-    // Fallback: inline styles
-  }
-}
+import { createShadowWidget } from './shadow-host';
 
 export interface OverlayPosition {
   x: number;
@@ -41,6 +23,8 @@ export interface WordTranslationData {
 type OverlayCallback = (action: 'save' | 'copy' | 'explain' | 'close', word: string) => void;
 
 export class TranslationOverlay {
+  private host: HTMLElement;
+  private shadow: ShadowRoot;
   private container: HTMLDivElement;
   private tooltip: HTMLDivElement;
   private arrow: HTMLDivElement;
@@ -51,12 +35,21 @@ export class TranslationOverlay {
 
   constructor(settings: ExtensionSettings) {
     this.settings = settings;
+    const widget = createShadowWidget('esl-overlay-host');
+    this.host = widget.host;
+    this.shadow = widget.shadow;
+    this.host.style.setProperty('position', 'fixed', 'important');
+    this.host.style.setProperty('left', '0', 'important');
+    this.host.style.setProperty('top', '0', 'important');
+    this.host.style.setProperty('width', '0', 'important');
+    this.host.style.setProperty('height', '0', 'important');
     this.container = this.createContainer();
     this.tooltip = this.createTooltip();
     this.arrow = this.createArrow();
     this.container.appendChild(this.arrow);
     this.container.appendChild(this.tooltip);
-    injectStyles();
+    this.shadow.appendChild(this.container);
+    this.ensureMounted();
   }
 
   private createContainer(): HTMLDivElement {
@@ -65,7 +58,6 @@ export class TranslationOverlay {
     div.setAttribute('data-position', 'bottom');
     div.style.left = '0';
     div.style.top = '0';
-    document.body.appendChild(div);
     return div;
   }
 
@@ -288,16 +280,24 @@ export class TranslationOverlay {
     return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
+  isVisible(): boolean {
+    return this.container.classList.contains('visible');
+  }
+
+  containsElement(target: Node | null): boolean {
+    return !!target && (target === this.host || this.host.contains(target) || this.shadow.contains(target));
+  }
+
   private ensureMounted(): void {
-    const host = document.fullscreenElement || document.body;
-    if (host && this.container.parentElement !== host) {
-      host.appendChild(this.container);
+    const parent = document.fullscreenElement || document.body;
+    if (parent && this.host.parentElement !== parent) {
+      parent.appendChild(this.host);
     }
   }
 
   destroy(): void {
     this.clearHideTimeout();
-    this.container.remove();
+    this.host.remove();
   }
 }
 
