@@ -173,10 +173,14 @@ export class TranslationOverlay {
     this.tooltip.querySelector('.esl-action-speak')?.addEventListener('click', (e) => {
       e.stopPropagation();
       try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(word);
-        utter.lang = 'en-US';
-        window.speechSynthesis.speak(utter);
+        const ttsUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=${encodeURIComponent(word.slice(0, 200))}`;
+        const audio = new Audio(ttsUrl);
+        audio.play().catch(() => {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(word);
+          utter.lang = 'en-US';
+          window.speechSynthesis.speak(utter);
+        });
       } catch {}
     });
 

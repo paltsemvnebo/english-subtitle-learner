@@ -14,6 +14,7 @@ import { getDueWords, reviewWord } from './srs/sm2';
 import { syncWithGist } from './sync/gist';
 import { syncWithCloudflare, updateReminderSubscription } from './sync/cloudflare';
 import { getTelegramUserId, hapticSuccess, hapticTap, hapticWarning } from './utils/tg';
+import { prefetchWordAudio, speakEnglish } from './utils/speech';
 import { GlassSelect } from './components/GlassSelect';
 
 type Tab = 'study' | 'dictionary' | 'stats' | 'settings';
@@ -101,6 +102,15 @@ export function App() {
   const dueWords = useMemo(() => getDueWords(scopedWords), [scopedWords]);
   const currentCard = dueWords[0] || null;
   const nextCard = dueWords[1] || null;
+
+  useEffect(() => {
+    if (currentCard?.word) {
+      prefetchWordAudio(currentCard.word);
+    }
+    if (nextCard?.word) {
+      prefetchWordAudio(nextCard.word);
+    }
+  }, [currentCard?.word, nextCard?.word]);
 
   const masteredCount = useMemo(
     () => words.filter((w) => (w.srsData?.reps || 0) >= 3 && (w.srsData?.stability || 0) >= 7).length,
@@ -283,12 +293,7 @@ export function App() {
 
   function speak(text: string) {
     hapticTap();
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'en-US';
-      window.speechSynthesis.speak(utter);
-    } catch {}
+    speakEnglish(text);
   }
 
   function shareProgress() {
