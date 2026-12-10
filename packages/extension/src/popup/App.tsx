@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import type { SavedWord, ExtensionSettings, ExtensionMessage } from '../shared/types';
+import { syncWithGist } from '../shared/sync/gist';
 
 type Tab = 'dictionary' | 'translate' | 'settings';
 
@@ -766,15 +767,48 @@ function SettingsTab({
                   <button
                     className="footer-btn primary"
                     style={{ width: '100%' }}
-                    onClick={() => {
+                    onClick={async () => {
+                      const token = settings.sync.config?.githubToken || '';
+                      const gistId = settings.sync.config?.gistId || '';
                       chrome.runtime.sendMessage(
-                        { type: 'SYNC_NOW', requestId: Date.now().toString(), timestamp: Date.now() },
-                        (res) => {
+                        {
+                          type: 'SYNC_NOW',
+                          payload: { githubToken: token, gistId },
+                          requestId: Date.now().toString(),
+                          timestamp: Date.now(),
+                        },
+                        async (res) => {
                           if (res?.success) {
                             alert(`Синхронизировано слов: ${res.count}\nGist ID: ${res.gistId}`);
-                          } else {
-                            alert(`Ошибка синка: ${res?.error || 'проверьте токен'}`);
+                            return;
                           }
+                          // Fallback if Chrome kept an older Service Worker in memory before reload
+                          if (res?.error === 'Unknown message type' || chrome.runtime.lastError) {
+                            try {
+                              const dictRes = await new Promise<any>((resolve) =>
+                                chrome.runtime.sendMessage({ type: 'GET_DICTIONARY', payload: { limit: 10000 }, requestId: Date.now().toString(), timestamp: Date.now() }, resolve)
+                              );
+                              const localWords: SavedWord[] = dictRes?.words || dictRes?.payload?.words || [];
+                              const synced = await syncWithGist(token, gistId, localWords);
+                              await new Promise<void>((resolve) =>
+                                chrome.runtime.sendMessage(
+                                  { type: 'IMPORT_DICTIONARY', payload: JSON.stringify(synced.words), requestId: Date.now().toString(), timestamp: Date.now() },
+                                  () => resolve()
+                                )
+                              );
+                              onNestedSettingChange('sync', 'config', {
+                                ...(settings.sync.config || {}),
+                                githubToken: token,
+                                gistId: synced.gistId,
+                              });
+                              alert(`Синхронизировано слов: ${synced.words.length}\nGist ID: ${synced.gistId}`);
+                              return;
+                            } catch (err: any) {
+                              alert(`Ошибка синка: ${err?.message || 'проверьте токен'}`);
+                              return;
+                            }
+                          }
+                          alert(`Ошибка синка: ${res?.error || 'проверьте токен'}`);
                         }
                       );
                     }}

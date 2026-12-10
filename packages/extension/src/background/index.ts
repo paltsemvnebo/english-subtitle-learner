@@ -35,12 +35,16 @@ const DEFAULT_SETTINGS: ExtensionSettings = {
 let settingsCache: ExtensionSettings = DEFAULT_SETTINGS;
 let dictionaryCache: SavedWord[] = [];
 
+// Register listeners synchronously at top-level (MV3 requirement)
+setupMessageListener();
+setupContextMenus();
+
+const initPromise = init();
+
 // Initialize
 async function init(): Promise<void> {
   await loadSettings();
   await loadDictionary();
-  setupMessageListener();
-  setupContextMenus();
   console.log('[ESL] Background initialized');
 }
 
@@ -104,6 +108,7 @@ function setupMessageListener(): void {
 
 // Handle messages
 async function handleMessage(message: ExtensionMessage, sender: chrome.runtime.MessageSender): Promise<any> {
+  await initPromise;
   switch (message.type) {
     case 'GET_SUBTITLES':
       // Forward to content script
@@ -143,6 +148,22 @@ async function handleMessage(message: ExtensionMessage, sender: chrome.runtime.M
       return { success: true, settings: settingsCache };
 
     case 'SYNC_NOW':
+      if (message.payload?.githubToken) {
+        settingsCache = {
+          ...settingsCache,
+          sync: {
+            ...settingsCache.sync,
+            enabled: true,
+            provider: 'github-gist',
+            config: {
+              ...(settingsCache.sync?.config || {}),
+              githubToken: message.payload.githubToken,
+              gistId: message.payload.gistId || settingsCache.sync?.config?.gistId,
+            },
+          },
+        };
+        await saveSettings();
+      }
       return await syncDictionary();
 
     case 'PING':
@@ -425,5 +446,5 @@ async function syncDictionary(): Promise<{ success: boolean; count?: number; gis
   }
 }
 
-// Initialize
-init();
+// Start async storage hydration
+void initPromise;
