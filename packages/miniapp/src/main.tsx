@@ -7,6 +7,14 @@ const tg = (window as any).Telegram?.WebApp;
 if (tg) {
   tg.ready();
   tg.expand();
+  if (typeof tg.disableVerticalSwipes === 'function') {
+    tg.disableVerticalSwipes();
+  }
+  if (typeof tg.requestFullscreen === 'function') {
+    try {
+      tg.requestFullscreen();
+    } catch {}
+  }
 }
 
 const rootEl = document.getElementById('root');
