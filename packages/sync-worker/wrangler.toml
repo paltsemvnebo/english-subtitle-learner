@@ -9,4 +9,4 @@ compatibility_date = "2024-11-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "esl-sync-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "1add9ac0-a7e8-4a8c-9c57-28aae4a8b581"

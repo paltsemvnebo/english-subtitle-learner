@@ -2,7 +2,7 @@
 
 import type { SavedWord } from '../types';
 
-export const DEFAULT_SYNC_WORKER_URL = 'https://esl-sync-worker.lyazgin.workers.dev';
+export const DEFAULT_SYNC_WORKER_URL = 'https://esl-sync-worker.paltsemvnebo.workers.dev';
 
 function normalizeBaseUrl(customUrl?: string): string {
   const base = (customUrl || DEFAULT_SYNC_WORKER_URL).trim().replace(/\/+$/, '');

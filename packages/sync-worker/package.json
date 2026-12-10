@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "setup": "node setup.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
