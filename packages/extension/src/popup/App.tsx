@@ -384,6 +384,12 @@ export function PopupApp() {
           Настройки
         </button>
         <button
+          className="footer-btn"
+          onClick={() => chrome.tabs.create({ url: 'https://t.me/lyazgin_esl_bot' })}
+        >
+          Telegram
+        </button>
+        <button
           className="footer-btn primary"
           onClick={async () => {
             try {
@@ -400,7 +406,7 @@ export function PopupApp() {
             }
           }}
         >
-          Экспорт JSON
+          Экспорт
         </button>
       </footer>
     </div>
