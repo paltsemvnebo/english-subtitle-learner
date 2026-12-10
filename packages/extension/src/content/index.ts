@@ -88,6 +88,7 @@ async function init(): Promise<void> {
   setupMainBridgeListener();
   setupMessageListener();
   setupGlobalClickDismiss();
+  setupKeyboardNavigation();
 
   // Ask MAIN bridge to scan player globals
   window.postMessage({ source: 'ESL_ISOLATED', type: 'SCAN_PLAYER_GLOBALS' }, '*');
@@ -782,6 +783,71 @@ function closeOverlay(): void {
     pausedByOverlay = false;
     pausedByHover = false;
   }
+}
+
+function setupKeyboardNavigation(): void {
+  window.addEventListener(
+    'keydown',
+    (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (!activeVideo || !activeVideo.paused || currentCues.length === 0) return;
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const direction = e.key === 'ArrowLeft' ? -1 : 1;
+      const targetCue = findAdjacentCue(activeVideo.currentTime, direction);
+      if (!targetCue) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      // Seek slightly inside the cue so both frame and subtitle match cleanly
+      activeVideo.currentTime = Math.max(0, targetCue.startTime + 0.05);
+      updateCurrentCueDisplay();
+    },
+    true
+  );
+}
+
+function findAdjacentCue(currentTime: number, direction: -1 | 1): SubtitleCue | null {
+  if (currentCues.length === 0) return null;
+
+  const currentIdx = currentCues.findIndex(
+    (c) => currentTime >= c.startTime - 0.05 && currentTime <= c.endTime + 0.05
+  );
+
+  if (direction === -1) {
+    if (currentIdx > 0) {
+      return currentCues[currentIdx - 1];
+    }
+    if (currentIdx === 0) {
+      return currentCues[0];
+    }
+    for (let i = currentCues.length - 1; i >= 0; i--) {
+      if (currentCues[i].startTime < currentTime - 0.15) {
+        return currentCues[i];
+      }
+    }
+    return currentCues[0];
+  }
+
+  if (currentIdx >= 0) {
+    return currentIdx + 1 < currentCues.length ? currentCues[currentIdx + 1] : null;
+  }
+  for (let i = 0; i < currentCues.length; i++) {
+    if (currentCues[i].startTime > currentTime + 0.05) {
+      return currentCues[i];
+    }
+  }
+  return null;
 }
 
 function setupGlobalClickDismiss(): void {
