@@ -19,6 +19,7 @@ let activeTrackIndex = 0;
 let currentCues: SubtitleCue[] = [];
 let activeVideo: HTMLVideoElement | null = null;
 let pausedByOverlay = false;
+let pausedByHover = false;
 let subtitleUpdateInterval: ReturnType<typeof setInterval> | null = null;
 let isInitialized = false;
 
@@ -43,6 +44,7 @@ function getDefaultSettings(): ExtensionSettings {
       theme: 'system',
       fontSize: 14,
       autoPause: true,
+      pauseOnHover: true,
       showSubtitleOverlay: true,
       subtitleMode: 'dual',
     },
@@ -122,6 +124,21 @@ function setupSubtitleBar(): void {
     onPhraseSelect: (phrase, cue, rect) => {
       suppressOutsideClickUntil = Date.now() + 250;
       handleTermLookup(phrase, cue, rect);
+    },
+    onHoverChange: (hovering) => {
+      if (currentSettings.ui.pauseOnHover === false || !activeVideo) return;
+      if (hovering) {
+        if (!activeVideo.paused) {
+          activeVideo.pause();
+          pausedByHover = true;
+        }
+      } else {
+        const tooltipVisible = !!document.querySelector('.esl-overlay.visible');
+        if (pausedByHover && !tooltipVisible && !pausedByOverlay && activeVideo.paused) {
+          pausedByHover = false;
+          activeVideo.play().catch(() => {});
+        }
+      }
     },
     onModeChange: (mode) => {
       currentMode = mode;
@@ -757,9 +774,13 @@ async function handleTermLookup(
 
 function closeOverlay(): void {
   getOverlay(currentSettings).hide();
-  if (pausedByOverlay && activeVideo && activeVideo.paused) {
+  if ((pausedByOverlay || pausedByHover) && activeVideo && activeVideo.paused) {
     pausedByOverlay = false;
+    pausedByHover = false;
     activeVideo.play().catch(() => {});
+  } else {
+    pausedByOverlay = false;
+    pausedByHover = false;
   }
 }
 

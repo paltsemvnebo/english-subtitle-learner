@@ -140,6 +140,8 @@ export interface ExtensionSettings {
     fontSize: number;
     /** Auto-pause video when clicking a word */
     autoPause?: boolean;
+    /** Pause video when hovering over subtitle bar */
+    pauseOnHover?: boolean;
     /** Show custom clickable subtitle bar over video */
     showSubtitleOverlay?: boolean;
     /** Subtitle display mode: English only, Russian only, or Dual (EN + RU) */

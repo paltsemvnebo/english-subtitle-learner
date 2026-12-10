@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS: ExtensionSettings = {
     theme: 'system',
     fontSize: 14,
     autoPause: true,
+    pauseOnHover: true,
     showSubtitleOverlay: true,
     subtitleMode: 'dual',
   },

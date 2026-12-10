@@ -707,7 +707,7 @@ function SettingsTab({
         </div>
         <div className="settings-row">
           <div className="settings-info">
-            <span className="settings-name">Автопауза</span>
+            <span className="settings-name">Автопауза по клику</span>
             <span className="settings-desc">Ставить видео на паузу при клике на слово</span>
           </div>
           <input
@@ -715,6 +715,18 @@ function SettingsTab({
             className="toggle"
             checked={settings.ui.autoPause ?? true}
             onChange={(e) => onNestedSettingChange('ui', 'autoPause', e.target.checked)}
+          />
+        </div>
+        <div className="settings-row">
+          <div className="settings-info">
+            <span className="settings-name">Пауза при наведении</span>
+            <span className="settings-desc">Останавливать кадр, когда курсор на субтитрах</span>
+          </div>
+          <input
+            type="checkbox"
+            className="toggle"
+            checked={settings.ui.pauseOnHover ?? true}
+            onChange={(e) => onNestedSettingChange('ui', 'pauseOnHover', e.target.checked)}
           />
         </div>
       </div>

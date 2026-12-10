@@ -85,6 +85,15 @@ export function OptionsApp() {
           <span>Auto-pause video when clicking a subtitle word</span>
         </label>
 
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <input
+            type="checkbox"
+            checked={settings.ui.pauseOnHover ?? true}
+            onChange={(e) => updateSettings({ ui: { ...settings.ui, pauseOnHover: e.target.checked } })}
+          />
+          <span>Pause video when hovering over subtitles</span>
+        </label>
+
         {savedNotice && <div style={{ color: '#22c55e', fontSize: 13 }}>Settings saved</div>}
       </div>
     </div>

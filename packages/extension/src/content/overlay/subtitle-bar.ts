@@ -8,6 +8,7 @@ export type SubtitleDisplayMode = 'dual' | 'en' | 'ru';
 export interface SubtitleBarOptions {
   onWordClick: (word: string, cue: SubtitleCue, element: Element, event: MouseEvent) => void;
   onPhraseSelect?: (phrase: string, cue: SubtitleCue, rect: DOMRect) => void;
+  onHoverChange?: (hovering: boolean) => void;
   onModeChange?: (mode: SubtitleDisplayMode) => void;
 }
 
@@ -25,6 +26,7 @@ export class SubtitleBar {
   private savedWords = new Set<string>();
   private onWordClick: SubtitleBarOptions['onWordClick'];
   private onPhraseSelect?: SubtitleBarOptions['onPhraseSelect'];
+  private onHoverChange?: SubtitleBarOptions['onHoverChange'];
   private onModeChange?: SubtitleBarOptions['onModeChange'];
   private justSelectedPhrase = false;
   private boundHandleFullscreen: () => void;
@@ -32,11 +34,14 @@ export class SubtitleBar {
   constructor(options: SubtitleBarOptions) {
     this.onWordClick = options.onWordClick;
     this.onPhraseSelect = options.onPhraseSelect;
+    this.onHoverChange = options.onHoverChange;
     this.onModeChange = options.onModeChange;
 
     this.bar = document.createElement('div');
     this.bar.className = 'esl-subtitle-bar hidden';
     this.bar.addEventListener('mouseup', (e) => this.handleMouseUp(e));
+    this.bar.addEventListener('mouseenter', () => this.onHoverChange?.(true));
+    this.bar.addEventListener('mouseleave', () => this.onHoverChange?.(false));
 
     this.controls = document.createElement('div');
     this.controls.className = 'esl-controls-top-right';
