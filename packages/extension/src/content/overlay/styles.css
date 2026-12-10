@@ -369,15 +369,15 @@
   color: #ffffff;
 }
 
-/* Top-right collapsible controls (launcher circle 'E' + auto-collapsing bar) */
+/* Top-right collapsible controls (draggable launcher circle 'E' + auto-collapsing bar) */
 .esl-controls-top-right {
   position: absolute;
   top: 12px;
   right: 12px;
+  width: 32px;
+  height: 32px;
   z-index: 2147483645;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  transform: translate(var(--esl-ctrl-x, 0px), var(--esl-ctrl-y, 0px));
   pointer-events: none;
 }
 
@@ -397,12 +397,19 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  cursor: grab;
   opacity: 0.72;
   pointer-events: auto;
   user-select: none;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   transition: opacity 0.16s ease, transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.esl-controls-top-right.esl-controls-dragging .esl-launcher-btn {
+  cursor: grabbing;
+  transform: scale(1.06);
+  opacity: 1;
+  border-color: rgba(56, 189, 248, 0.85);
 }
 
 .esl-launcher-btn::after {
@@ -429,6 +436,9 @@
 }
 
 .esl-controls-drawer {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 8px);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -439,15 +449,37 @@
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  white-space: nowrap;
   opacity: 0;
-  transform: translateX(10px) scale(0.96);
+  transform: translateY(-50%) translateX(10px) scale(0.96);
   pointer-events: none;
   transition: opacity 0.18s ease, transform 0.18s ease;
 }
 
-.esl-controls-top-right.expanded .esl-controls-drawer {
+.esl-controls-drawer::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  left: 100%;
+  width: 12px;
+}
+
+.esl-controls-top-right.drawer-right .esl-controls-drawer {
+  right: auto;
+  left: calc(100% + 8px);
+  transform: translateY(-50%) translateX(-10px) scale(0.96);
+}
+
+.esl-controls-top-right.drawer-right .esl-controls-drawer::before {
+  left: auto;
+  right: 100%;
+}
+
+.esl-controls-top-right.expanded .esl-controls-drawer,
+.esl-controls-top-right.drawer-right.expanded .esl-controls-drawer {
   opacity: 1;
-  transform: translateX(0) scale(1);
+  transform: translateY(-50%) translateX(0) scale(1);
   pointer-events: auto;
 }
 

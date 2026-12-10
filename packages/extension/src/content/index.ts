@@ -176,6 +176,13 @@ function setupSubtitleBar(): void {
         payload: { ui: { ...currentSettings.ui, subtitleOffset: offset } },
       }).catch(() => {});
     },
+    onControlsOffsetChange: (offset) => {
+      currentSettings.ui.controlsOffset = offset;
+      sendRuntimeMessage({
+        type: 'SETTINGS_CHANGED',
+        payload: { ui: { ...currentSettings.ui, controlsOffset: offset } },
+      }).catch(() => {});
+    },
     onNavigateCue: (direction) => {
       navigateCue(direction);
     },
@@ -186,6 +193,9 @@ function setupSubtitleBar(): void {
   }
   if (currentSettings.ui.subtitleOffset) {
     subtitleBar.setOffset(currentSettings.ui.subtitleOffset);
+  }
+  if (currentSettings.ui.controlsOffset) {
+    subtitleBar.setControlsOffset(currentSettings.ui.controlsOffset);
   }
   subtitleBar.setEnabled(currentSettings.ui.showSubtitleOverlay !== false);
 
@@ -457,6 +467,9 @@ async function handleMessage(message: ExtensionMessage, _sender: chrome.runtime.
       }
       if (message.payload?.ui?.subtitleOffset) {
         subtitleBar?.setOffset(message.payload.ui.subtitleOffset);
+      }
+      if (message.payload?.ui?.controlsOffset) {
+        subtitleBar?.setControlsOffset(message.payload.ui.controlsOffset);
       }
       return { success: true };
 

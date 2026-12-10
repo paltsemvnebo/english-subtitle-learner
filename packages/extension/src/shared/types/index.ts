@@ -151,6 +151,8 @@ export interface ExtensionSettings {
     subtitleScale?: number;
     /** Custom subtitle position offset from default bottom-center */
     subtitleOffset?: { x: number; y: number };
+    /** Custom top-right E controls widget offset inside player */
+    controlsOffset?: { x: number; y: number };
     /** Hide native player captions when custom ESL overlay is active */
     hideNativeSubtitles?: boolean;
     /** OpenRouter model ID for slang/context AI breakdown */

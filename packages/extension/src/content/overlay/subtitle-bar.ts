@@ -13,6 +13,7 @@ export interface SubtitleBarOptions {
   onNavigateCue?: (direction: -1 | 1) => void;
   onScaleChange?: (scale: number) => void;
   onOffsetChange?: (offset: { x: number; y: number }) => void;
+  onControlsOffsetChange?: (offset: { x: number; y: number }) => void;
 }
 
 export class SubtitleBar {
@@ -33,6 +34,8 @@ export class SubtitleBar {
   private mode: SubtitleDisplayMode = 'dual';
   private scale = 1;
   private offset = { x: 0, y: 0 };
+  private controlsOffset = { x: 0, y: 0 };
+  private suppressLauncherClick = false;
   private moveMode = false;
   private drawerExpanded = false;
   private collapseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -46,6 +49,7 @@ export class SubtitleBar {
   private onNavigateCue?: SubtitleBarOptions['onNavigateCue'];
   private onScaleChange?: SubtitleBarOptions['onScaleChange'];
   private onOffsetChange?: SubtitleBarOptions['onOffsetChange'];
+  private onControlsOffsetChange?: SubtitleBarOptions['onControlsOffsetChange'];
   private justSelectedPhrase = false;
   private hoverLeaveTimer: ReturnType<typeof setTimeout> | null = null;
   private boundHandleFullscreen: () => void;
@@ -58,6 +62,7 @@ export class SubtitleBar {
     this.onNavigateCue = options.onNavigateCue;
     this.onScaleChange = options.onScaleChange;
     this.onOffsetChange = options.onOffsetChange;
+    this.onControlsOffsetChange = options.onControlsOffsetChange;
 
     this.bar = document.createElement('div');
     this.bar.className = 'esl-subtitle-bar hidden';
@@ -197,14 +202,19 @@ export class SubtitleBar {
     this.launcherBtn.type = 'button';
     this.launcherBtn.className = 'esl-launcher-btn';
     this.launcherBtn.textContent = 'E';
-    this.launcherBtn.title = 'English Subtitle Learner — настройки субтитров';
+    this.launcherBtn.title = 'Клик — меню · Перетащить — переместить · 2×клик — сбросить место';
     this.launcherBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (this.suppressLauncherClick) {
+        this.suppressLauncherClick = false;
+        return;
+      }
       this.setDrawerExpanded(!this.drawerExpanded);
     });
 
     this.controls.appendChild(this.drawer);
     this.controls.appendChild(this.launcherBtn);
+    this.setupControlsDragging();
 
     this.boundHandleFullscreen = () => this.mountToTarget();
     document.addEventListener('fullscreenchange', this.boundHandleFullscreen);
@@ -242,6 +252,98 @@ export class SubtitleBar {
     this.offset = { x: offset.x || 0, y: offset.y || 0 };
     this.bar.style.setProperty('--esl-offset-x', `${this.offset.x}px`);
     this.bar.style.setProperty('--esl-offset-y', `${this.offset.y}px`);
+  }
+
+  setControlsOffset(offset: { x: number; y: number }): void {
+    const clamped = this.clampControlsOffset(offset);
+    this.controlsOffset = clamped;
+    this.controls.style.setProperty('--esl-ctrl-x', `${clamped.x}px`);
+    this.controls.style.setProperty('--esl-ctrl-y', `${clamped.y}px`);
+    this.updateControlsDrawerSide(clamped.x);
+  }
+
+  private getPlayerBounds(): { width: number; height: number } {
+    const fsEl = document.fullscreenElement as HTMLElement | null;
+    if (fsEl) {
+      return { width: fsEl.clientWidth || window.innerWidth, height: fsEl.clientHeight || window.innerHeight };
+    }
+    const container = this.findPlayerContainer(this.video);
+    if (container && container.clientWidth > 60 && container.clientHeight > 60) {
+      return { width: container.clientWidth, height: container.clientHeight };
+    }
+    return { width: window.innerWidth, height: window.innerHeight };
+  }
+
+  private clampControlsOffset(offset: { x: number; y: number }): { x: number; y: number } {
+    const { width, height } = this.getPlayerBounds();
+    const minX = Math.min(0, -(width - 56));
+    const maxX = 6;
+    const minY = -6;
+    const maxY = Math.max(0, height - 56);
+    return {
+      x: Math.round(Math.max(minX, Math.min(maxX, offset.x || 0))),
+      y: Math.round(Math.max(minY, Math.min(maxY, offset.y || 0))),
+    };
+  }
+
+  private updateControlsDrawerSide(offsetX: number): void {
+    const { width } = this.getPlayerBounds();
+    // Default center of 32px launcher at right: 12px is (width - 28)
+    const centerX = width - 28 + offsetX;
+    this.controls.classList.toggle('drawer-right', centerX < width * 0.48);
+  }
+
+  private setupControlsDragging(): void {
+    let pointerDown = false;
+    let dragged = false;
+    let startX = 0;
+    let startY = 0;
+    let baseX = 0;
+    let baseY = 0;
+
+    this.launcherBtn.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      this.setControlsOffset({ x: 0, y: 0 });
+      this.onControlsOffsetChange?.({ x: 0, y: 0 });
+    });
+
+    this.launcherBtn.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      pointerDown = true;
+      dragged = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      baseX = this.controlsOffset.x;
+      baseY = this.controlsOffset.y;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!pointerDown) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!dragged && Math.hypot(dx, dy) < 4) return;
+      if (!dragged) {
+        dragged = true;
+        this.controls.classList.add('esl-controls-dragging');
+        this.clearCollapseTimer();
+      }
+      this.setControlsOffset({ x: baseX + dx, y: baseY + dy });
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!pointerDown) return;
+      pointerDown = false;
+      if (dragged) {
+        this.suppressLauncherClick = true;
+        setTimeout(() => {
+          this.suppressLauncherClick = false;
+        }, 60);
+        this.controls.classList.remove('esl-controls-dragging');
+        this.onControlsOffsetChange?.(this.controlsOffset);
+        this.scheduleCollapse();
+      }
+    });
   }
 
   private setDrawerExpanded(expanded: boolean): void {
@@ -517,6 +619,7 @@ export class SubtitleBar {
       if (this.controls.parentElement !== fsEl) fsEl.appendChild(this.controls);
       this.bar.style.position = 'fixed';
       this.controls.style.position = 'fixed';
+      this.setControlsOffset(this.controlsOffset);
       return;
     }
 
@@ -530,6 +633,7 @@ export class SubtitleBar {
       if (this.controls.parentElement !== container) container.appendChild(this.controls);
       this.bar.style.position = 'absolute';
       this.controls.style.position = 'absolute';
+      this.setControlsOffset(this.controlsOffset);
       return;
     }
 
@@ -538,6 +642,7 @@ export class SubtitleBar {
       if (this.controls.parentElement !== document.body) document.body.appendChild(this.controls);
       this.bar.style.position = 'fixed';
       this.controls.style.position = 'fixed';
+      this.setControlsOffset(this.controlsOffset);
     }
   }
 
