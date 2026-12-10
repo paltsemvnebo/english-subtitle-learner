@@ -541,13 +541,23 @@ body {
   position: relative;
   width: 100%;
   margin-bottom: 12px;
-  z-index: 15;
+  z-index: 2;
+}
+
+.glass-select.open {
+  z-index: 95;
 }
 
 .glass-select.compact {
   width: auto;
-  min-width: 108px;
+  min-width: 126px;
   margin-bottom: 0;
+}
+
+.glass-select.compact .glass-select__menu {
+  left: auto;
+  right: 0;
+  min-width: 168px;
 }
 
 .glass-select__trigger {
@@ -910,18 +920,32 @@ body {
 }
 
 .daily-goal-top {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   font-size: 12.5px;
   font-weight: 700;
 }
 
+.goal-edit-chip {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+
 .daily-goal-sub {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   font-size: 11px;
   color: var(--hint);
 }

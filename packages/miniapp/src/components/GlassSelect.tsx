@@ -31,7 +31,7 @@ export function GlassSelect({ value, options, onChange, compact = false }: Glass
   }, [open]);
 
   return (
-    <div ref={rootRef} className={`glass-select ${compact ? 'compact' : ''}`}>
+    <div ref={rootRef} className={`glass-select ${compact ? 'compact' : ''} ${open ? 'open' : ''}`}>
       <button
         type="button"
         className="glass-select__trigger"

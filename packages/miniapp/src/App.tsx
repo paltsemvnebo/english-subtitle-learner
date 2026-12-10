@@ -189,6 +189,9 @@ export function App() {
       setPrefs(loadedPrefs);
       setStudyMode(loadedPrefs.defaultMode);
       if (loadedPrefs.dailyGoal > 0) setCustomGoalInput(String(loadedPrefs.dailyGoal));
+      if (!loadedPrefs.goalChosen && loadedWords.length > 0) {
+        setShowGoalPicker(true);
+      }
 
       startSession('daily', loadedWords, loadedPrefs, loadedStats.reviewedToday, 'all');
 
@@ -648,7 +651,11 @@ export function App() {
                 className={`daily-goal-card ${prefs.dailyGoal > 0 && stats.reviewedToday >= prefs.dailyGoal ? 'done' : ''}`}
                 onClick={() => {
                   hapticTap();
-                  setShowGoalPicker((v) => !v);
+                  const nextOpen = !showGoalPicker;
+                  setShowGoalPicker(nextOpen);
+                  if (!nextOpen && !prefs.goalChosen) {
+                    updatePrefs({ goalChosen: true });
+                  }
                 }}
               >
                 <div className="daily-goal-top">
@@ -658,7 +665,7 @@ export function App() {
                       ? `${stats.reviewedToday} / ${prefs.dailyGoal} повторов`
                       : `${stats.reviewedToday} (без лимита)`}
                   </span>
-                  <span style={{ fontSize: 11, color: 'var(--accent)' }}>
+                  <span className="goal-edit-chip">
                     {showGoalPicker ? 'Скрыть ▴' : 'Изменить ▾'}
                   </span>
                 </div>
@@ -670,16 +677,16 @@ export function App() {
                 <div className="daily-goal-sub">
                   <span>
                     {practiceKind === 'daily'
-                      ? `📌 По плану SRS: ${sessionPlanMeta.srsDueCount} · 🔁 Добор кругами: ${sessionPlanMeta.practiceDrillCount}`
-                      : `Режим: ${practiceKind === 'hard' ? 'Сложные' : practiceKind === 'random' ? 'Случайные' : practiceKind === 'heal' ? 'Укрепление' : 'Доп. по плану'}`}
+                      ? `📌 На сегодня: ${sessionPlanMeta.srsDueCount} · 🔁 Закрепление: ${sessionPlanMeta.practiceDrillCount}`
+                      : `Режим: ${practiceKind === 'hard' ? 'Сложные' : practiceKind === 'random' ? 'Случайные' : practiceKind === 'heal' ? 'Укрепление' : 'Доп. слова'}`}
                   </span>
                   {prefs.dailyGoal > 0 && stats.reviewedToday >= prefs.dailyGoal && (
-                    <span style={{ color: '#4ade80', fontWeight: 700 }}>✓ Выполнено</span>
+                    <span style={{ color: '#4ade80', fontWeight: 700, flexShrink: 0 }}>✓ Выполнено</span>
                   )}
                 </div>
               </button>
 
-              {(showGoalPicker || (!prefs.goalChosen && words.length > 0)) && (
+              {showGoalPicker && (
                 <div className="glass-panel" style={{ width: '100%', padding: 14 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: 14, fontWeight: 800 }}>Выбери дневную цель</span>
@@ -984,7 +991,7 @@ export function App() {
                         ))}
                       </div>
                       <span className={`phase-pill ${currentItem?.phase === 'drill' ? 'drill' : ''}`}>
-                        {currentItem?.phase === 'drill' ? '🔁 Круг' : '📌 SRS'}
+                        {currentItem?.phase === 'drill' ? '🔁 Повтор' : '📌 По плану'}
                       </span>
                     </div>
                     <span className="interval-badge">
