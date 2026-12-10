@@ -142,6 +142,8 @@ export interface ExtensionSettings {
     autoPause?: boolean;
     /** Show custom clickable subtitle bar over video */
     showSubtitleOverlay?: boolean;
+    /** Subtitle display mode: English only, Russian only, or Dual (EN + RU) */
+    subtitleMode?: 'dual' | 'en' | 'ru';
   };
   /** Site-specific settings */
   sites: Record<string, SiteSettings>;
@@ -182,6 +184,7 @@ export type MessageType =
   | 'SETTINGS_CHANGED'
   | 'SET_ACTIVE_TRACK'
   | 'TOGGLE_OVERLAY'
+  | 'SET_SUBTITLE_MODE'
   | 'SYNC_NOW'
   | 'PING';
 

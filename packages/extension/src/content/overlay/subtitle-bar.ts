@@ -1,28 +1,53 @@
-/** Interactive subtitle bar rendered over the video player */
+/** Interactive dual-language subtitle bar rendered over the video player */
 
 import type { SubtitleCue } from '../../shared/types';
 import { getHighlighter } from './overlay';
 
+export type SubtitleDisplayMode = 'dual' | 'en' | 'ru';
+
 export interface SubtitleBarOptions {
   onWordClick: (word: string, cue: SubtitleCue, element: Element, event: MouseEvent) => void;
+  onModeChange?: (mode: SubtitleDisplayMode) => void;
 }
 
 export class SubtitleBar {
   private bar: HTMLDivElement;
+  private controls: HTMLDivElement;
   private pill: HTMLDivElement;
+  private modeBtn: HTMLButtonElement;
   private video: HTMLVideoElement | null = null;
-  private currentCue: SubtitleCue | null = null;
+  private currentEnCue: SubtitleCue | null = null;
+  private currentRuText: string | null = null;
+  private mode: SubtitleDisplayMode = 'dual';
   private enabled = true;
   private hasSubtitles = false;
   private savedWords = new Set<string>();
   private onWordClick: SubtitleBarOptions['onWordClick'];
+  private onModeChange?: SubtitleBarOptions['onModeChange'];
   private boundHandleFullscreen: () => void;
 
   constructor(options: SubtitleBarOptions) {
     this.onWordClick = options.onWordClick;
+    this.onModeChange = options.onModeChange;
 
     this.bar = document.createElement('div');
     this.bar.className = 'esl-subtitle-bar hidden';
+
+    this.controls = document.createElement('div');
+    this.controls.className = 'esl-controls-top-right';
+
+    this.modeBtn = document.createElement('button');
+    this.modeBtn.type = 'button';
+    this.modeBtn.className = 'esl-mode-pill';
+    this.modeBtn.title = 'Переключить режим субтитров: EN+RU / EN / RU';
+    this.modeBtn.textContent = 'EN+RU';
+    this.modeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const order: SubtitleDisplayMode[] = ['dual', 'en', 'ru'];
+      const next = order[(order.indexOf(this.mode) + 1) % order.length];
+      this.setMode(next);
+      this.onModeChange?.(next);
+    });
 
     this.pill = document.createElement('div');
     this.pill.className = 'esl-status-pill';
@@ -33,6 +58,9 @@ export class SubtitleBar {
       this.setEnabled(!this.enabled);
     });
 
+    this.controls.appendChild(this.modeBtn);
+    this.controls.appendChild(this.pill);
+
     this.boundHandleFullscreen = () => this.mountToTarget();
     document.addEventListener('fullscreenchange', this.boundHandleFullscreen);
   }
@@ -40,6 +68,16 @@ export class SubtitleBar {
   attachToVideo(video: HTMLVideoElement): void {
     this.video = video;
     this.mountToTarget();
+  }
+
+  setMode(mode: SubtitleDisplayMode): void {
+    this.mode = mode;
+    this.modeBtn.textContent = mode === 'dual' ? 'EN+RU' : mode === 'en' ? 'EN' : 'RU';
+    this.renderCurrent();
+  }
+
+  getMode(): SubtitleDisplayMode {
+    return this.mode;
   }
 
   setStatusText(text: string, active: boolean): void {
@@ -55,9 +93,7 @@ export class SubtitleBar {
       this.pill.textContent = 'ESL: скрыто (нажмите)';
     } else {
       this.pill.textContent = this.hasSubtitles ? 'ESL: субтитры активны' : 'ESL: включите CC';
-      if (this.currentCue) {
-        this.renderCue(this.currentCue);
-      }
+      this.renderCurrent();
     }
   }
 
@@ -67,8 +103,8 @@ export class SubtitleBar {
 
   setSavedWords(words: string[]): void {
     this.savedWords = new Set(words.map((w) => w.toLowerCase()));
-    if (this.currentCue && this.enabled) {
-      this.renderCue(this.currentCue);
+    if (this.enabled) {
+      this.renderCurrent();
     }
   }
 
@@ -77,48 +113,79 @@ export class SubtitleBar {
     getHighlighter().markSaved(this.bar, word);
   }
 
-  updateCue(cue: SubtitleCue | null): void {
-    if (!this.enabled || !cue || !cue.text.trim()) {
-      this.currentCue = null;
+  updateCue(cue: SubtitleCue | null, ruText: string | null = null): void {
+    const nextEnText = cue?.text?.trim() || '';
+    const nextRuText = ruText?.trim() || null;
+
+    if (
+      this.currentEnCue?.text === cue?.text &&
+      this.currentEnCue?.startTime === cue?.startTime &&
+      this.currentRuText === nextRuText
+    ) {
+      return;
+    }
+
+    this.currentEnCue = nextEnText ? cue : null;
+    this.currentRuText = nextRuText;
+    this.renderCurrent();
+  }
+
+  containsElement(target: Node | null): boolean {
+    return !!target && (this.bar.contains(target) || this.controls.contains(target));
+  }
+
+  private renderCurrent(): void {
+    if (!this.enabled) {
+      this.bar.classList.add('hidden');
+      return;
+    }
+
+    const showEn = (this.mode === 'dual' || this.mode === 'en') && !!this.currentEnCue;
+    const showRu = (this.mode === 'dual' || this.mode === 'ru') && !!this.currentRuText;
+
+    if (!showEn && !showRu) {
       this.bar.classList.add('hidden');
       this.bar.innerHTML = '';
       return;
     }
 
-    if (
-      this.currentCue &&
-      this.currentCue.startTime === cue.startTime &&
-      this.currentCue.text === cue.text
-    ) {
-      return;
-    }
-
-    this.currentCue = cue;
-    this.renderCue(cue);
-  }
-
-  containsElement(target: Node | null): boolean {
-    return !!target && (this.bar.contains(target) || this.pill.contains(target));
-  }
-
-  private renderCue(cue: SubtitleCue): void {
     this.mountToTarget();
     const highlighter = getHighlighter();
-    const cleanText = cue.text.replace(/<[^>]+>/g, '');
-    this.bar.innerHTML = highlighter.processSubtitleText(cleanText);
+    let html = '';
+
+    if (showEn && this.currentEnCue) {
+      const cleanEn = this.currentEnCue.text.replace(/<[^>]+>/g, '');
+      html += `<div class="esl-subtitle-line--en">${highlighter.processSubtitleText(cleanEn)}</div>`;
+    }
+
+    if (showRu && this.currentRuText) {
+      const cleanRu = this.currentRuText.replace(/<[^>]+>/g, '');
+      html += `<div class="esl-subtitle-line--ru">${this.escapeHtml(cleanRu)}</div>`;
+    }
+
+    this.bar.innerHTML = html;
     this.bar.classList.remove('hidden');
 
-    const wordEls = this.bar.querySelectorAll('.esl-subtitle-word');
-    wordEls.forEach((el) => {
-      const w = el.getAttribute('data-word')?.toLowerCase();
-      if (w && this.savedWords.has(w)) {
-        el.classList.add('saved');
-      }
-    });
+    if (showEn && this.currentEnCue) {
+      const cueForClick = this.currentEnCue;
+      const wordEls = this.bar.querySelectorAll('.esl-subtitle-word');
+      wordEls.forEach((el) => {
+        const w = el.getAttribute('data-word')?.toLowerCase();
+        if (w && this.savedWords.has(w)) {
+          el.classList.add('saved');
+        }
+      });
 
-    highlighter.attachToContainer(this.bar, (word, el, event) => {
-      this.onWordClick(word, cue, el, event);
-    });
+      highlighter.attachToContainer(this.bar, (word, el, event) => {
+        this.onWordClick(word, cueForClick, el, event);
+      });
+    }
+  }
+
+  private escapeHtml(text: string): string {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
   }
 
   private findPlayerContainer(video: HTMLVideoElement | null): HTMLElement | null {
@@ -134,9 +201,9 @@ export class SubtitleBar {
     const fsEl = document.fullscreenElement as HTMLElement | null;
     if (fsEl) {
       if (this.bar.parentElement !== fsEl) fsEl.appendChild(this.bar);
-      if (this.pill.parentElement !== fsEl) fsEl.appendChild(this.pill);
+      if (this.controls.parentElement !== fsEl) fsEl.appendChild(this.controls);
       this.bar.style.position = 'fixed';
-      this.pill.style.position = 'fixed';
+      this.controls.style.position = 'fixed';
       return;
     }
 
@@ -147,23 +214,23 @@ export class SubtitleBar {
         container.style.position = 'relative';
       }
       if (this.bar.parentElement !== container) container.appendChild(this.bar);
-      if (this.pill.parentElement !== container) container.appendChild(this.pill);
+      if (this.controls.parentElement !== container) container.appendChild(this.controls);
       this.bar.style.position = 'absolute';
-      this.pill.style.position = 'absolute';
+      this.controls.style.position = 'absolute';
       return;
     }
 
     if (document.body) {
       if (this.bar.parentElement !== document.body) document.body.appendChild(this.bar);
-      if (this.pill.parentElement !== document.body) document.body.appendChild(this.pill);
+      if (this.controls.parentElement !== document.body) document.body.appendChild(this.controls);
       this.bar.style.position = 'fixed';
-      this.pill.style.position = 'fixed';
+      this.controls.style.position = 'fixed';
     }
   }
 
   destroy(): void {
     document.removeEventListener('fullscreenchange', this.boundHandleFullscreen);
     this.bar.remove();
-    this.pill.remove();
+    this.controls.remove();
   }
 }

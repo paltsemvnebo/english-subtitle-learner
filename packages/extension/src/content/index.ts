@@ -2,7 +2,7 @@
 
 import { siteAdapterRegistry } from './detectors';
 import { parseSubtitles } from './parsers';
-import { getOverlay, SubtitleBar } from './overlay';
+import { getOverlay, SubtitleBar, type SubtitleDisplayMode } from './overlay';
 import type {
   ExtensionSettings,
   SubtitleTrack,
@@ -24,8 +24,11 @@ let isInitialized = false;
 
 const trackedVideos = new WeakSet<HTMLVideoElement>();
 const seenUrls = new Set<string>();
+const cueTranslationCache = new Map<string, string>();
+const inFlightTranslations = new Set<string>();
 
 let subtitleBar: SubtitleBar | null = null;
+let currentMode: SubtitleDisplayMode = 'dual';
 
 function getDefaultSettings(): ExtensionSettings {
   return {
@@ -40,6 +43,7 @@ function getDefaultSettings(): ExtensionSettings {
       fontSize: 14,
       autoPause: true,
       showSubtitleOverlay: true,
+      subtitleMode: 'dual',
     },
     sites: {},
     sync: {
@@ -76,6 +80,7 @@ async function init(): Promise<void> {
   isInitialized = true;
 
   await loadSettings();
+  currentMode = currentSettings.ui.subtitleMode || 'dual';
   setupSubtitleBar();
   setupMainBridgeListener();
   setupMessageListener();
@@ -113,7 +118,16 @@ function setupSubtitleBar(): void {
     onWordClick: (word, cue, element, event) => {
       handleWordClick(word, cue, element, event);
     },
+    onModeChange: (mode) => {
+      currentMode = mode;
+      sendRuntimeMessage({
+        type: 'SETTINGS_CHANGED',
+        payload: { ui: { ...currentSettings.ui, subtitleMode: mode } },
+      }).catch(() => {});
+      updateCurrentCueDisplay();
+    },
   });
+  subtitleBar.setMode(currentMode);
   subtitleBar.setEnabled(currentSettings.ui.showSubtitleOverlay !== false);
 
   // Load saved words to highlight in subtitles
@@ -294,7 +308,8 @@ function setupMessageListener(): void {
     const isSubtitleControl =
       message.type === 'GET_SUBTITLES' ||
       message.type === 'SET_ACTIVE_TRACK' ||
-      message.type === 'TOGGLE_OVERLAY';
+      message.type === 'TOGGLE_OVERLAY' ||
+      message.type === 'SET_SUBTITLE_MODE';
 
     // Let a frame with an actual video/tracks answer first instead of an empty parent/sibling frame
     if (isSubtitleControl && currentSubtitles.length === 0 && !activeVideo) {
@@ -330,8 +345,17 @@ async function handleMessage(message: ExtensionMessage, _sender: chrome.runtime.
         })),
         activeTrackIndex,
         overlayEnabled: subtitleBar?.isEnabled() ?? true,
+        subtitleMode: currentMode,
         hasVideo: !!(activeVideo || document.querySelector('video')),
       };
+
+    case 'SET_SUBTITLE_MODE': {
+      const mode = (message.payload?.mode as SubtitleDisplayMode) || 'dual';
+      currentMode = mode;
+      subtitleBar?.setMode(mode);
+      updateCurrentCueDisplay();
+      return { success: true, mode };
+    }
 
     case 'SET_ACTIVE_TRACK': {
       const idx = message.payload?.index ?? 0;
@@ -357,6 +381,11 @@ async function handleMessage(message: ExtensionMessage, _sender: chrome.runtime.
       };
       if (typeof message.payload?.ui?.showSubtitleOverlay === 'boolean') {
         subtitleBar?.setEnabled(message.payload.ui.showSubtitleOverlay);
+      }
+      if (message.payload?.ui?.subtitleMode) {
+        currentMode = message.payload.ui.subtitleMode;
+        subtitleBar?.setMode(currentMode);
+        updateCurrentCueDisplay();
       }
       return { success: true };
 
@@ -463,19 +492,79 @@ function setupVideoTracking(video: HTMLVideoElement): void {
   setupDOMCaptionObserver();
 }
 
+function getRussianCueAt(time: number): string | null {
+  const ruTrack = currentSubtitles.find((t) =>
+    (t.language || '').toLowerCase().startsWith('ru')
+  );
+  if (!ruTrack) return null;
+  const ruCue = ruTrack.cues.find((c) => time >= c.startTime && time <= c.endTime);
+  return ruCue?.text || null;
+}
+
+function requestSentenceTranslation(cleanText: string, onDone: (translated: string) => void): void {
+  if (!cleanText) return;
+  const cached = cueTranslationCache.get(cleanText);
+  if (cached) {
+    onDone(cached);
+    return;
+  }
+  if (inFlightTranslations.has(cleanText)) return;
+  inFlightTranslations.add(cleanText);
+
+  sendRuntimeMessage<TranslationResult>({
+    type: 'TRANSLATE_WORD',
+    payload: { word: cleanText },
+  })
+    .then((res) => {
+      if (res?.translatedText) {
+        cueTranslationCache.set(cleanText, res.translatedText);
+        onDone(res.translatedText);
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      inFlightTranslations.delete(cleanText);
+    });
+}
+
 function updateCurrentCueDisplay(): void {
   if (!activeVideo || !subtitleBar) return;
   const currentTime = activeVideo.currentTime;
   const cue = currentCues.find(
     (c) => currentTime >= c.startTime && currentTime <= c.endTime
   ) || null;
+
   if (cue) {
     hasActiveTimedCue = true;
-    subtitleBar.updateCue(cue);
+    if (currentMode === 'en') {
+      subtitleBar.updateCue(cue, null);
+      return;
+    }
+
+    const nativeRu = getRussianCueAt(currentTime);
+    if (nativeRu) {
+      subtitleBar.updateCue(cue, nativeRu);
+      return;
+    }
+
+    const cleanEn = cue.text.replace(/<[^>]+>/g, '').trim();
+    const cachedRu = cueTranslationCache.get(cleanEn) || null;
+    subtitleBar.updateCue(cue, cachedRu);
+
+    if (!cachedRu && cleanEn) {
+      requestSentenceTranslation(cleanEn, (translated) => {
+        if (!activeVideo || !subtitleBar) return;
+        const stillSame =
+          activeVideo.currentTime >= cue.startTime && activeVideo.currentTime <= cue.endTime;
+        if (stillSame) {
+          subtitleBar.updateCue(cue, translated);
+        }
+      });
+    }
   } else {
     hasActiveTimedCue = false;
     if (currentCues.length > 0) {
-      subtitleBar.updateCue(null);
+      subtitleBar.updateCue(null, null);
     }
   }
 }
@@ -528,7 +617,21 @@ function setupDOMCaptionObserver(): void {
       lastText = text;
       subtitleBar?.setStatusText('ESL: живые субтитры', true);
       const now = activeVideo ? activeVideo.currentTime : 0;
-      subtitleBar?.updateCue({ startTime: now, endTime: now + 5, text });
+      const domCue = { startTime: now, endTime: now + 5, text };
+
+      if (currentMode === 'en') {
+        subtitleBar?.updateCue(domCue, null);
+      } else {
+        const cachedRu = cueTranslationCache.get(text) || null;
+        subtitleBar?.updateCue(domCue, cachedRu);
+        if (!cachedRu) {
+          requestSentenceTranslation(text, (translated) => {
+            if (lastText === text) {
+              subtitleBar?.updateCue(domCue, translated);
+            }
+          });
+        }
+      }
     }
   };
 

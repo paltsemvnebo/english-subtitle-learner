@@ -23,6 +23,7 @@ const DEFAULT_SETTINGS: ExtensionSettings = {
     fontSize: 14,
     autoPause: true,
     showSubtitleOverlay: true,
+    subtitleMode: 'dual',
   },
   sites: {},
   sync: {

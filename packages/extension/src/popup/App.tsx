@@ -31,6 +31,7 @@ export function PopupApp() {
     tracks: Array<{ index: number; label: string; language: string; cueCount: number }>;
     activeTrackIndex: number;
     overlayEnabled: boolean;
+    subtitleMode: 'dual' | 'en' | 'ru';
     hasVideo?: boolean;
   } | null>(null);
 
@@ -106,6 +107,7 @@ export function PopupApp() {
             tracks: response.tracks,
             activeTrackIndex: response.activeTrackIndex ?? 0,
             overlayEnabled: response.overlayEnabled ?? true,
+            subtitleMode: response.subtitleMode || 'dual',
             hasVideo: response.hasVideo,
           });
         }
@@ -267,9 +269,9 @@ export function PopupApp() {
 
       {/* Subtitle Status Bar */}
       {tabStatus && (
-        <div style={{ padding: '8px 14px', background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '12px' }}>
-          {tabStatus.tracks.length > 0 ? (
-            <>
+        <div style={{ padding: '8px 14px', background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+            {tabStatus.tracks.length > 0 ? (
               <select
                 className="select"
                 style={{ flex: 1, fontSize: '12px', padding: '4px 8px' }}
@@ -288,26 +290,50 @@ export function PopupApp() {
                   </option>
                 ))}
               </select>
-              <button
-                className={`footer-btn ${tabStatus.overlayEnabled ? 'primary' : ''}`}
-                style={{ padding: '4px 8px', fontSize: '11px', flex: 'none' }}
-                onClick={async () => {
-                  const enabled = !tabStatus.overlayEnabled;
-                  setTabStatus(prev => prev ? { ...prev, overlayEnabled: enabled } : prev);
-                  if (tabStatus.tabId) {
-                    await sendMessage({ type: 'TOGGLE_OVERLAY', payload: { enabled }, requestId: Date.now().toString(), timestamp: Date.now() }, tabStatus.tabId).catch(() => {});
-                  }
-                }}
-              >
-                {tabStatus.overlayEnabled ? 'Субтитры: ВКЛ' : 'Субтитры: ВЫКЛ'}
-              </button>
-            </>
-          ) : (
-            <span style={{ color: 'var(--text-muted)', flex: 1 }}>
-              {tabStatus.hasVideo
-                ? 'Видео найдено. Включите субтитры (CC) в плеере'
-                : 'На этой вкладке видео не обнаружено'}
-            </span>
+            ) : (
+              <span style={{ color: 'var(--text-muted)', flex: 1 }}>
+                {tabStatus.hasVideo
+                  ? 'Видео найдено. Включите субтитры (CC) в плеере'
+                  : 'На этой вкладке видео не обнаружено'}
+              </span>
+            )}
+            <button
+              className={`footer-btn ${tabStatus.overlayEnabled ? 'primary' : ''}`}
+              style={{ padding: '4px 8px', fontSize: '11px', flex: 'none' }}
+              onClick={async () => {
+                const enabled = !tabStatus.overlayEnabled;
+                setTabStatus(prev => prev ? { ...prev, overlayEnabled: enabled } : prev);
+                if (tabStatus.tabId) {
+                  await sendMessage({ type: 'TOGGLE_OVERLAY', payload: { enabled }, requestId: Date.now().toString(), timestamp: Date.now() }, tabStatus.tabId).catch(() => {});
+                }
+              }}
+            >
+              {tabStatus.overlayEnabled ? 'ВКЛ' : 'ВЫКЛ'}
+            </button>
+          </div>
+          {(tabStatus.tracks.length > 0 || tabStatus.hasVideo) && (
+            <div style={{ display: 'flex', gap: '4px' }}>
+              {([
+                { id: 'dual', label: 'EN + RU' },
+                { id: 'en', label: 'Только EN' },
+                { id: 'ru', label: 'Только RU' },
+              ] as const).map((m) => (
+                <button
+                  key={m.id}
+                  className={`footer-btn ${tabStatus.subtitleMode === m.id ? 'primary' : ''}`}
+                  style={{ padding: '3px 6px', fontSize: '11px', flex: 1 }}
+                  onClick={async () => {
+                    setTabStatus(prev => prev ? { ...prev, subtitleMode: m.id } : prev);
+                    await handleNestedSettingChange('ui', 'subtitleMode', m.id);
+                    if (tabStatus.tabId) {
+                      await sendMessage({ type: 'SET_SUBTITLE_MODE', payload: { mode: m.id }, requestId: Date.now().toString(), timestamp: Date.now() }, tabStatus.tabId).catch(() => {});
+                    }
+                  }}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
           )}
         </div>
       )}
