@@ -1,0 +1,23 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "pipeline": {
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "build/**"]
+    },
+    "lint": {},
+    "package": {
+      "dependsOn": ["build"],
+      "outputs": ["dist-zip/**"]
+    },
+    "zip": {
+      "dependsOn": ["package"],
+      "outputs": ["*.zip"]
+    }
+  },
+  "globalEnv": ["NODE_ENV"]
+}

@@ -1,0 +1,429 @@
+/** Background service worker - handles dictionary, translation, settings, sync */
+
+import type {
+  ExtensionSettings,
+  SavedWord,
+  WordContext,
+  ExtensionMessage,
+  TranslationResult,
+} from '../shared/types';
+import { getDefaultProvider } from '../shared/translation';
+import { syncWithGist } from '../shared/sync/gist';
+
+// Default settings
+const DEFAULT_SETTINGS: ExtensionSettings = {
+  targetLanguage: 'ru',
+  sourceLanguage: 'en',
+  translationProvider: 'google',
+  apiKeys: {},
+  ui: {
+    trigger: 'click',
+    tooltipPosition: 'auto',
+    theme: 'system',
+    fontSize: 14,
+    autoPause: true,
+    showSubtitleOverlay: true,
+  },
+  sites: {},
+  sync: {
+    enabled: false,
+    provider: 'none',
+  },
+};
+
+// In-memory cache (persisted to storage)
+let settingsCache: ExtensionSettings = DEFAULT_SETTINGS;
+let dictionaryCache: SavedWord[] = [];
+
+// Initialize
+async function init(): Promise<void> {
+  await loadSettings();
+  await loadDictionary();
+  setupMessageListener();
+  setupContextMenus();
+  console.log('[ESL] Background initialized');
+}
+
+// Load settings from storage
+async function loadSettings(): Promise<void> {
+  return new Promise((resolve) => {
+    chrome.storage.sync.get('esl_settings', (result) => {
+      if (result.esl_settings) {
+        settingsCache = {
+          ...DEFAULT_SETTINGS,
+          ...result.esl_settings,
+          ui: { ...DEFAULT_SETTINGS.ui, ...(result.esl_settings.ui || {}) },
+        };
+      }
+      resolve();
+    });
+  });
+}
+
+// Save settings to storage
+async function saveSettings(): Promise<void> {
+  return new Promise((resolve) => {
+    chrome.storage.sync.set({ esl_settings: settingsCache }, resolve);
+  });
+}
+
+// Load dictionary from IndexedDB (via storage.local for now)
+async function loadDictionary(): Promise<void> {
+  return new Promise((resolve) => {
+    chrome.storage.local.get('esl_dictionary', (result) => {
+      if (result.esl_dictionary) {
+        dictionaryCache = result.esl_dictionary;
+      }
+      resolve();
+    });
+  });
+}
+
+// Save dictionary to storage
+async function saveDictionary(): Promise<void> {
+  return new Promise((resolve) => {
+    chrome.storage.local.set({ esl_dictionary: dictionaryCache }, resolve);
+  });
+}
+
+// Generate UUID
+function generateId(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+}
+
+// Set up message listener
+function setupMessageListener(): void {
+  chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendResponse) => {
+    handleMessage(message, sender).then(sendResponse).catch(err => {
+      console.error('[ESL] Message handler error:', err);
+      sendResponse({ error: err.message });
+    });
+    return true;
+  });
+}
+
+// Handle messages
+async function handleMessage(message: ExtensionMessage, sender: chrome.runtime.MessageSender): Promise<any> {
+  switch (message.type) {
+    case 'GET_SUBTITLES':
+      // Forward to content script
+      return forwardToContentScript(message, sender.tab?.id);
+
+    case 'TRANSLATE_WORD':
+      return await translateWord(message.payload.word, message.payload.context);
+
+    case 'SAVE_WORD':
+      return await saveWord(message.payload);
+
+    case 'GET_DICTIONARY':
+      return getDictionary(message.payload);
+
+    case 'DELETE_WORD':
+      return await deleteWord(message.payload.id);
+
+    case 'EXPORT_DICTIONARY':
+      return exportDictionary();
+
+    case 'IMPORT_DICTIONARY':
+      return await importDictionary(message.payload);
+
+    case 'GET_SETTINGS':
+      return { settings: settingsCache };
+
+    case 'SETTINGS_CHANGED':
+      settingsCache = {
+        ...settingsCache,
+        ...message.payload,
+        ui: { ...settingsCache.ui, ...(message.payload?.ui || {}) },
+        sync: { ...settingsCache.sync, ...(message.payload?.sync || {}) },
+      };
+      await saveSettings();
+      // Notify all content scripts
+      notifyContentScripts('SETTINGS_CHANGED', message.payload);
+      return { success: true, settings: settingsCache };
+
+    case 'SYNC_NOW':
+      return await syncDictionary();
+
+    case 'PING':
+      return { pong: true, source: 'background' };
+
+    default:
+      return { error: 'Unknown message type' };
+  }
+}
+
+// Forward message to content script
+function forwardToContentScript(message: ExtensionMessage, tabId?: number): Promise<any> {
+  return new Promise((resolve, reject) => {
+    if (!tabId) {
+      reject(new Error('No tab ID'));
+      return;
+    }
+    chrome.tabs.sendMessage(tabId, message, (response) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message));
+      } else {
+        resolve(response);
+      }
+    });
+  });
+}
+
+// Notify all content scripts
+function notifyContentScripts(type: string, payload: any): void {
+  chrome.tabs.query({}, (tabs) => {
+    for (const tab of tabs) {
+      if (tab.id) {
+        chrome.tabs.sendMessage(tab.id, { type, payload, requestId: Date.now().toString(), timestamp: Date.now() })
+          .catch(() => {}); // Ignore errors for tabs without content script
+      }
+    }
+  });
+}
+
+// Translate word
+async function translateWord(word: string, context?: string): Promise<TranslationResult> {
+  const provider = getDefaultProvider(settingsCache);
+
+  try {
+    const result = await provider.translate(
+      word,
+      settingsCache.sourceLanguage,
+      settingsCache.targetLanguage,
+      settingsCache
+    );
+
+    // Get definitions if available
+    if (provider.getDefinitions) {
+      const definitions = await provider.getDefinitions(
+        word,
+        settingsCache.sourceLanguage,
+        settingsCache.targetLanguage,
+        settingsCache
+      );
+      if (definitions.length > 0) {
+        (result as any).definitions = definitions;
+      }
+    }
+
+    return result;
+  } catch (error) {
+    console.error('[ESL] Translation failed:', error);
+    throw error;
+  }
+}
+
+// Save word to dictionary
+async function saveWord(wordData: Omit<SavedWord, 'id' | 'createdAt' | 'updatedAt'>): Promise<SavedWord> {
+  const now = Date.now();
+  const word: SavedWord = {
+    ...wordData,
+    id: generateId(),
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // Check if word already exists (by word + context)
+  const existingIndex = dictionaryCache.findIndex(w =>
+    w.word.toLowerCase() === word.word.toLowerCase() &&
+    w.context.pageUrl === word.context.pageUrl &&
+    Math.abs(w.context.timestamp - word.context.timestamp) < 5000
+  );
+
+  if (existingIndex >= 0) {
+    // Update existing
+    dictionaryCache[existingIndex] = { ...dictionaryCache[existingIndex], ...word, updatedAt: now };
+  } else {
+    // Add new
+    dictionaryCache.unshift(word);
+  }
+
+  await saveDictionary();
+  syncDictionary().catch(() => {});
+  return word;
+}
+
+// Get dictionary with pagination/search
+function getDictionary(params: { limit?: number; offset?: number; search?: string }): { words: SavedWord[]; total: number } {
+  let words = [...dictionaryCache].sort((a, b) => b.createdAt - a.createdAt);
+
+  if (params.search) {
+    const search = params.search.toLowerCase();
+    words = words.filter(w =>
+      w.word.toLowerCase().includes(search) ||
+      w.translation.toLowerCase().includes(search) ||
+      w.context.sentence.toLowerCase().includes(search)
+    );
+  }
+
+  const total = words.length;
+  const offset = params.offset || 0;
+  const limit = params.limit || 50;
+
+  return {
+    words: words.slice(offset, offset + limit),
+    total,
+  };
+}
+
+// Delete word
+async function deleteWord(id: string): Promise<{ success: boolean }> {
+  const index = dictionaryCache.findIndex(w => w.id === id);
+  if (index >= 0) {
+    dictionaryCache.splice(index, 1);
+    await saveDictionary();
+    return { success: true };
+  }
+  return { success: false };
+}
+
+// Export dictionary as JSON
+function exportDictionary(): string {
+  return JSON.stringify(dictionaryCache, null, 2);
+}
+
+// Import dictionary from JSON
+async function importDictionary(jsonString: string): Promise<{ imported: number; errors: string[] }> {
+  try {
+    const imported = JSON.parse(jsonString);
+    if (!Array.isArray(imported)) {
+      return { imported: 0, errors: ['Invalid format: expected array'] };
+    }
+
+    let count = 0;
+    const errors: string[] = [];
+
+    for (const item of imported) {
+      try {
+        // Validate required fields
+        if (!item.word || !item.translation || !item.context) {
+          errors.push(`Skipping invalid item: missing required fields`);
+          continue;
+        }
+
+        // Ensure IDs are unique
+        if (!item.id || dictionaryCache.some(w => w.id === item.id)) {
+          item.id = generateId();
+        }
+
+        if (!item.createdAt) item.createdAt = Date.now();
+        if (!item.updatedAt) item.updatedAt = Date.now();
+
+        dictionaryCache.unshift(item);
+        count++;
+      } catch (e) {
+        errors.push(`Error importing item: ${e}`);
+      }
+    }
+
+    await saveDictionary();
+    return { imported: count, errors };
+  } catch (e) {
+    return { imported: 0, errors: [`Parse error: ${e}`] };
+  }
+}
+
+// Context menus
+function setupContextMenus(): void {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: 'esl-translate-selection',
+      title: 'Translate with English Subtitle Learner',
+      contexts: ['selection'],
+    });
+
+    chrome.contextMenus.create({
+      id: 'esl-add-to-dictionary',
+      title: 'Add to dictionary',
+      contexts: ['selection'],
+    });
+  });
+}
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (!tab?.id) return;
+
+  const text = info.selectionText?.trim();
+  if (!text) return;
+
+  if (info.menuItemId === 'esl-translate-selection') {
+    try {
+      const result = await translateWord(text);
+      // Show notification or send to content script
+      chrome.tabs.sendMessage(tab.id, {
+        type: 'SHOW_TRANSLATION',
+        payload: { word: text, translation: result },
+        requestId: Date.now().toString(),
+        timestamp: Date.now(),
+      });
+    } catch (e) {
+      console.error('[ESL] Context menu translate failed:', e);
+    }
+  } else if (info.menuItemId === 'esl-add-to-dictionary') {
+    try {
+      const result = await translateWord(text);
+      await saveWord({
+        word: text,
+        translation: result.translatedText,
+        context: {
+          sentence: text,
+          timestamp: Date.now(),
+          pageUrl: tab.url || '',
+        },
+      });
+      chrome.notifications.create({
+        type: 'basic',
+        iconUrl: chrome.runtime.getURL('src/assets/icons/icon-48.png'),
+        title: 'English Subtitle Learner',
+        message: `"${text}" added to dictionary`,
+      });
+    } catch (e) {
+      console.error('[ESL] Context menu add failed:', e);
+    }
+  }
+});
+
+// Handle extension install/update
+chrome.runtime.onInstalled.addListener((details) => {
+  if (details.reason === 'install') {
+    // Open welcome page
+    chrome.tabs.create({ url: chrome.runtime.getURL('src/options/index.html') });
+  }
+});
+
+// Periodic sync (if enabled)
+setInterval(async () => {
+  if (settingsCache.sync.enabled && settingsCache.sync.provider !== 'none') {
+    await syncDictionary();
+  }
+}, 5 * 60 * 1000); // Every 5 minutes
+
+async function syncDictionary(): Promise<{ success: boolean; count?: number; gistId?: string; error?: string }> {
+  const token = settingsCache.sync?.config?.githubToken;
+  if (!settingsCache.sync?.enabled || settingsCache.sync.provider !== 'github-gist' || !token) {
+    return { success: false, error: 'GitHub Gist sync is not configured' };
+  }
+  try {
+    const result = await syncWithGist(token, settingsCache.sync.config?.gistId, dictionaryCache);
+    dictionaryCache = result.words;
+    await saveDictionary();
+    if (result.gistId && result.gistId !== settingsCache.sync.config?.gistId) {
+      settingsCache = {
+        ...settingsCache,
+        sync: {
+          ...settingsCache.sync,
+          config: { ...(settingsCache.sync.config || {}), gistId: result.gistId },
+        },
+      };
+      await saveSettings();
+    }
+    return { success: true, count: dictionaryCache.length, gistId: result.gistId };
+  } catch (err: any) {
+    console.error('[ESL] Gist sync failed:', err);
+    return { success: false, error: err?.message || 'Sync failed' };
+  }
+}
+
+// Initialize
+init();

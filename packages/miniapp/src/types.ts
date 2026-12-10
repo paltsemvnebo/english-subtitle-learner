@@ -1,0 +1,39 @@
+export interface SRSData {
+  stability: number;
+  difficulty: number;
+  due: number;
+  lastReview?: number;
+  reps: number;
+  lapses: number;
+  state: 0 | 1 | 2 | 3;
+}
+
+export interface WordContext {
+  sentence: string;
+  timestamp: number;
+  pageUrl: string;
+  mediaInfo?: {
+    title?: string;
+    season?: number;
+    episode?: number;
+    seriesTitle?: string;
+    source: string;
+  };
+}
+
+export interface SavedWord {
+  id: string;
+  word: string;
+  translation: string;
+  context: WordContext;
+  createdAt: number;
+  updatedAt: number;
+  srsData?: SRSData;
+  tags?: string[];
+}
+
+export interface SyncConfig {
+  githubToken?: string;
+  gistId?: string;
+  lastSyncedAt?: number;
+}
