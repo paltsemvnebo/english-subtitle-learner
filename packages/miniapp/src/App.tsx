@@ -9,7 +9,7 @@ import {
   saveWordsToStorage,
 } from './storage/cloud';
 import { getDueWords, reviewWord } from './srs/sm2';
-import { mergeDictionaries, syncWithGist } from './sync/gist';
+import { syncWithGist } from './sync/gist';
 import { syncWithCloudflare } from './sync/cloudflare';
 
 type Tab = 'study' | 'dictionary' | 'sync';
@@ -33,7 +33,6 @@ export function App() {
   const [revealed, setRevealed] = useState(false);
   const [dragX, setDragX] = useState(0);
   const [search, setSearch] = useState('');
-  const [jsonInput, setJsonInput] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -179,20 +178,6 @@ export function App() {
       tg.openTelegramLink(shareUrl);
     } else {
       window.open(shareUrl, '_blank');
-    }
-  }
-
-  async function handleImportJson() {
-    try {
-      const parsed = JSON.parse(jsonInput);
-      if (!Array.isArray(parsed)) throw new Error('Ожидается JSON-массив');
-      const merged = mergeDictionaries(words, parsed);
-      setWords(merged);
-      await saveWordsToStorage(merged);
-      setJsonInput('');
-      setStatusMsg(`Импортировано! Всего слов: ${merged.length}`);
-    } catch (err: any) {
-      setStatusMsg(`Ошибка импорта: ${err?.message || 'неверный JSON'}`);
     }
   }
 
@@ -417,7 +402,7 @@ export function App() {
 
           <details style={{ marginTop: 18 }}>
             <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 14, color: 'var(--hint)' }}>
-              Продвинутый синк (GitHub Gist / JSON)
+              Продвинутый синк (GitHub Gist)
             </summary>
             <div className="list" style={{ marginTop: 10 }}>
               <input
@@ -433,17 +418,6 @@ export function App() {
                 onClick={() => runGistSync(syncCfg.githubToken || '', syncCfg.gistId, words)}
               >
                 Синхронизировать с GitHub Gist
-              </button>
-              <textarea
-                className="input"
-                rows={3}
-                placeholder="Вставь JSON из кнопки «Экспорт» в расширении..."
-                value={jsonInput}
-                onChange={(e) => setJsonInput(e.target.value)}
-                style={{ marginTop: 8 }}
-              />
-              <button className="btn" onClick={handleImportJson} disabled={!jsonInput.trim()}>
-                Импортировать JSON
               </button>
             </div>
           </details>

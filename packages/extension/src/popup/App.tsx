@@ -401,6 +401,10 @@ export function PopupApp() {
             settings={settings}
             onSettingChange={handleSettingChange}
             onNestedSettingChange={handleNestedSettingChange}
+            onDictionarySynced={() => {
+              setPage(0);
+              loadDictionary();
+            }}
           />
         )}
       </main>
@@ -408,29 +412,11 @@ export function PopupApp() {
       {/* Footer */}
       <footer className="popup-footer">
         <button
-          className="footer-btn"
+          className="footer-btn primary"
+          style={{ width: '100%' }}
           onClick={() => chrome.tabs.create({ url: 'https://t.me/lyazgin_esl_bot' })}
         >
-          Telegram
-        </button>
-        <button
-          className="footer-btn primary"
-          onClick={async () => {
-            try {
-              const json = await sendMessage({ type: 'EXPORT_DICTIONARY', requestId: Date.now().toString(), timestamp: Date.now() });
-              const blob = new Blob([typeof json === 'string' ? json : JSON.stringify(json, null, 2)], { type: 'application/json' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `esl-dictionary-${new Date().toISOString().slice(0, 10)}.json`;
-              a.click();
-              URL.revokeObjectURL(url);
-            } catch (e) {
-              console.error('Export failed:', e);
-            }
-          }}
-        >
-          Экспорт
+          Открыть тренажёр в Telegram (@lyazgin_esl_bot)
         </button>
       </footer>
     </div>
@@ -597,15 +583,18 @@ function SettingsTab({
   settings,
   onSettingChange,
   onNestedSettingChange,
+  onDictionarySynced,
 }: any) {
   const [syncMsg, setSyncMsg] = useState('');
   const [syncing, setSyncing] = useState(false);
+  const [restoreCode, setRestoreCode] = useState('');
 
   if (!settings) return <div>Загрузка настроек...</div>;
 
   const syncCode = settings.sync?.config?.syncCode || '';
 
-  const handleCloudflareSync = async () => {
+  const handleCloudflareSync = async (codeOverride?: string) => {
+    const codeToUse = typeof codeOverride === 'string' ? codeOverride : syncCode;
     setSyncing(true);
     setSyncMsg('');
     chrome.runtime.sendMessage(
@@ -613,7 +602,7 @@ function SettingsTab({
         type: 'SYNC_NOW',
         payload: {
           provider: 'cloudflare',
-          syncCode,
+          syncCode: codeToUse,
           workerUrl: settings.sync?.config?.workerUrl,
         },
         requestId: Date.now().toString(),
@@ -628,6 +617,8 @@ function SettingsTab({
               syncCode: res.syncCode,
             });
           }
+          setRestoreCode('');
+          onDictionarySynced?.();
           setSyncMsg(`Готово! Синхронизировано слов: ${res.count}`);
         } else {
           setSyncMsg(`Ошибка: ${res?.error || 'не удалось подключиться к серверу синка'}`);
@@ -643,58 +634,75 @@ function SettingsTab({
         <span className="settings-label">Синхронизация с Telegram</span>
         <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--bg-secondary)', border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-            Введи этот 6-значный код один раз в боте <b>@lyazgin_esl_bot</b> — слова из сериалов появятся в карточках на телефоне.
+            Введи этот 6-значный код в боте <b>@lyazgin_esl_bot</b> или на другом компьютере, чтобы синхронизировать словарь.
           </div>
 
           {syncCode ? (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg)', border: '1px solid var(--primary)' }}>
-              <span style={{ fontSize: '20px', fontWeight: 800, letterSpacing: '4px', color: 'var(--primary)' }}>
-                {syncCode}
-              </span>
-              <button
-                className="footer-btn"
-                style={{ flex: 'none', padding: '4px 10px', fontSize: '12px' }}
-                onClick={() => {
-                  navigator.clipboard.writeText(syncCode);
-                  setSyncMsg('Код скопирован!');
-                }}
-              >
-                Копировать
-              </button>
-            </div>
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg)', border: '1px solid var(--primary)' }}>
+                <span style={{ fontSize: '20px', fontWeight: 800, letterSpacing: '4px', color: 'var(--primary)' }}>
+                  {syncCode}
+                </span>
+                <button
+                  className="footer-btn"
+                  style={{ flex: 'none', padding: '4px 10px', fontSize: '12px' }}
+                  onClick={() => {
+                    navigator.clipboard.writeText(syncCode);
+                    setSyncMsg('Код скопирован!');
+                  }}
+                >
+                  Копировать
+                </button>
+              </div>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  className="footer-btn primary"
+                  style={{ flex: 1 }}
+                  disabled={syncing}
+                  onClick={() => handleCloudflareSync()}
+                >
+                  {syncing ? 'Синхронизация...' : 'Синхронизировать'}
+                </button>
+                <button
+                  className="footer-btn"
+                  style={{ flex: 'none' }}
+                  onClick={() => chrome.tabs.create({ url: 'https://t.me/lyazgin_esl_bot' })}
+                >
+                  Открыть бота
+                </button>
+              </div>
+            </>
           ) : (
-            <input
-              type="text"
-              className="select"
-              placeholder="Есть код? Введите 6 цифр или нажмите ниже"
-              maxLength={6}
-              value={syncCode}
-              onChange={(e) =>
-                onNestedSettingChange('sync', 'config', {
-                  ...(settings.sync?.config || {}),
-                  syncCode: e.target.value.replace(/\D/g, ''),
-                })
-              }
-            />
+            <>
+              <button
+                className="footer-btn primary"
+                style={{ width: '100%' }}
+                disabled={syncing}
+                onClick={() => handleCloudflareSync('')}
+              >
+                {syncing ? 'Создаю код...' : 'Получить новый 6-значный код'}
+              </button>
+              <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  className="select"
+                  style={{ flex: 1 }}
+                  placeholder="Уже есть код? (6 цифр)"
+                  maxLength={6}
+                  value={restoreCode}
+                  onChange={(e) => setRestoreCode(e.target.value.replace(/\D/g, ''))}
+                />
+                <button
+                  className="footer-btn"
+                  style={{ flex: 'none', padding: '6px 10px' }}
+                  disabled={syncing || restoreCode.length !== 6}
+                  onClick={() => handleCloudflareSync(restoreCode)}
+                >
+                  Восстановить
+                </button>
+              </div>
+            </>
           )}
-
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button
-              className="footer-btn primary"
-              style={{ flex: 1 }}
-              disabled={syncing}
-              onClick={handleCloudflareSync}
-            >
-              {syncing ? 'Синхронизация...' : syncCode ? 'Синхронизировать' : 'Получить 6-значный код'}
-            </button>
-            <button
-              className="footer-btn"
-              style={{ flex: 'none' }}
-              onClick={() => chrome.tabs.create({ url: 'https://t.me/lyazgin_esl_bot' })}
-            >
-              Открыть бота
-            </button>
-          </div>
 
           {syncMsg && (
             <div style={{ fontSize: '12px', color: syncMsg.startsWith('Ошибка') ? 'var(--error)' : 'var(--success)' }}>

@@ -40,6 +40,7 @@ const DEFAULT_SETTINGS: ExtensionSettings = {
 // In-memory cache (persisted to storage)
 let settingsCache: ExtensionSettings = DEFAULT_SETTINGS;
 let dictionaryCache: SavedWord[] = [];
+let dictionaryDirty = false;
 
 // Register listeners synchronously at top-level (MV3 requirement)
 setupMessageListener();
@@ -274,7 +275,7 @@ async function saveWord(wordData: Omit<SavedWord, 'id' | 'createdAt' | 'updatedA
   }
 
   await saveDictionary();
-  syncDictionary().catch(() => {});
+  dictionaryDirty = true;
   return word;
 }
 
@@ -307,6 +308,7 @@ async function deleteWord(id: string): Promise<{ success: boolean }> {
   if (index >= 0) {
     dictionaryCache.splice(index, 1);
     await saveDictionary();
+    dictionaryDirty = true;
     return { success: true };
   }
   return { success: false };
@@ -426,12 +428,17 @@ chrome.runtime.onInstalled.addListener((details) => {
   }
 });
 
-// Periodic sync (if enabled)
+// Periodic batched sync (every 5 minutes, only when dictionary has unsynced changes)
 setInterval(async () => {
-  if (settingsCache.sync.enabled && settingsCache.sync.provider !== 'none') {
+  if (
+    dictionaryDirty &&
+    settingsCache.sync.enabled &&
+    settingsCache.sync.provider !== 'none' &&
+    (settingsCache.sync.config?.syncCode || settingsCache.sync.config?.githubToken)
+  ) {
     await syncDictionary();
   }
-}, 5 * 60 * 1000); // Every 5 minutes
+}, 5 * 60 * 1000);
 
 async function syncDictionary(override?: {
   provider?: string;
@@ -453,6 +460,7 @@ async function syncDictionary(override?: {
         : await createSyncCode(dictionaryCache, workerUrl);
 
       dictionaryCache = result.words;
+      dictionaryDirty = false;
       await saveDictionary();
 
       if (result.code && result.code !== settingsCache.sync?.config?.syncCode) {
@@ -486,6 +494,7 @@ async function syncDictionary(override?: {
   try {
     const result = await syncWithGist(token, settingsCache.sync.config?.gistId, dictionaryCache);
     dictionaryCache = result.words;
+    dictionaryDirty = false;
     await saveDictionary();
     if (result.gistId && result.gistId !== settingsCache.sync.config?.gistId) {
       settingsCache = {

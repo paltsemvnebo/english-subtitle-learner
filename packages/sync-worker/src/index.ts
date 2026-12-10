@@ -1,7 +1,7 @@
-/** Zero-cost Cloudflare Worker + KV sync endpoint for English Subtitle Learner */
+/** Zero-cost Cloudflare Worker + D1 (SQLite) sync endpoint (100k writes/day, 5M reads/day free) */
 
 export interface Env {
-  ESL_DICT_KV: KVNamespace;
+  DB: D1Database;
 }
 
 interface SyncWord {
@@ -22,8 +22,8 @@ interface SyncWord {
   };
 }
 
-const TTL_SECONDS = 180 * 24 * 60 * 60; // 180 days, refreshed on each sync
-const MAX_BODY_BYTES = 1024 * 1024; // 1 MB limit
+const MAX_BODY_BYTES = 1024 * 1024; // 1 MB per request
+const MAX_WORDS_PER_BUCKET = 5000;
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -42,8 +42,7 @@ function json(data: unknown, status = 200): Response {
 }
 
 function generateSixDigitCode(): string {
-  const num = Math.floor(100000 + Math.random() * 900000);
-  return String(num);
+  return String(Math.floor(100000 + Math.random() * 900000));
 }
 
 function mergeDictionaries(local: SyncWord[], remote: SyncWord[]): SyncWord[] {
@@ -68,7 +67,9 @@ function mergeDictionaries(local: SyncWord[], remote: SyncWord[]): SyncWord[] {
     }
   }
 
-  return Array.from(map.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  return Array.from(map.values())
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .slice(0, MAX_WORDS_PER_BUCKET);
 }
 
 export default {
@@ -80,7 +81,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, '');
 
-    // POST /sync/create -> generate unique 6-digit code and store initial words
+    // POST /sync/create -> generate unique 6-digit code and store initial words in D1
     if (request.method === 'POST' && path === '/sync/create') {
       const raw = await request.text();
       if (raw.length > MAX_BODY_BYTES) {
@@ -91,7 +92,7 @@ export default {
       if (raw.trim()) {
         try {
           const body = JSON.parse(raw);
-          if (Array.isArray(body.words)) words = body.words;
+          if (Array.isArray(body.words)) words = body.words.slice(0, MAX_WORDS_PER_BUCKET);
         } catch {
           return json({ error: 'Invalid JSON' }, 400);
         }
@@ -100,8 +101,10 @@ export default {
       let code = '';
       for (let i = 0; i < 8; i++) {
         const candidate = generateSixDigitCode();
-        const exists = await env.ESL_DICT_KV.get(`sync:${candidate}`);
-        if (!exists) {
+        const existing = await env.DB.prepare('SELECT code FROM sync_buckets WHERE code = ?')
+          .bind(candidate)
+          .first<{ code: string }>();
+        if (!existing) {
           code = candidate;
           break;
         }
@@ -111,29 +114,38 @@ export default {
         return json({ error: 'Failed to allocate code' }, 503);
       }
 
-      const record = { words, updatedAt: Date.now() };
-      await env.ESL_DICT_KV.put(`sync:${code}`, JSON.stringify(record), {
-        expirationTtl: TTL_SECONDS,
-      });
+      const updatedAt = Date.now();
+      await env.DB.prepare(
+        'INSERT INTO sync_buckets (code, words_json, updated_at) VALUES (?, ?, ?)'
+      )
+        .bind(code, JSON.stringify(words), updatedAt)
+        .run();
 
-      return json({ code, ...record }, 201);
+      return json({ code, words, updatedAt }, 201);
     }
 
     // GET / PUT /sync/:code
     const match = path.match(/^\/sync\/(\d{6})$/);
     if (match) {
       const code = match[1];
-      const kvKey = `sync:${code}`;
 
       if (request.method === 'GET') {
-        const stored = await env.ESL_DICT_KV.get(kvKey);
-        if (!stored) {
+        const row = await env.DB.prepare(
+          'SELECT words_json, updated_at FROM sync_buckets WHERE code = ?'
+        )
+          .bind(code)
+          .first<{ words_json: string; updated_at: number }>();
+
+        if (!row) {
           return json({ error: 'Sync code not found' }, 404);
         }
-        return new Response(stored, {
-          status: 200,
-          headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
-        });
+
+        let words: SyncWord[] = [];
+        try {
+          words = JSON.parse(row.words_json);
+        } catch {}
+
+        return json({ code, words, updatedAt: row.updated_at }, 200);
       }
 
       if (request.method === 'PUT') {
@@ -153,22 +165,34 @@ export default {
           return json({ error: 'Invalid JSON' }, 400);
         }
 
-        const storedRaw = await env.ESL_DICT_KV.get(kvKey);
+        const row = await env.DB.prepare(
+          'SELECT words_json FROM sync_buckets WHERE code = ?'
+        )
+          .bind(code)
+          .first<{ words_json: string }>();
+
         let remoteWords: SyncWord[] = [];
-        if (storedRaw) {
+        if (row?.words_json) {
           try {
-            const parsed = JSON.parse(storedRaw);
-            if (Array.isArray(parsed.words)) remoteWords = parsed.words;
+            const parsed = JSON.parse(row.words_json);
+            if (Array.isArray(parsed)) remoteWords = parsed;
           } catch {}
         }
 
         const merged = mergeDictionaries(localWords, remoteWords);
-        const record = { words: merged, updatedAt: Date.now() };
-        await env.ESL_DICT_KV.put(kvKey, JSON.stringify(record), {
-          expirationTtl: TTL_SECONDS,
-        });
+        const updatedAt = Date.now();
 
-        return json({ code, ...record }, 200);
+        await env.DB.prepare(
+          `INSERT INTO sync_buckets (code, words_json, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(code) DO UPDATE SET
+             words_json = excluded.words_json,
+             updated_at = excluded.updated_at`
+        )
+          .bind(code, JSON.stringify(merged), updatedAt)
+          .run();
+
+        return json({ code, words: merged, updatedAt }, 200);
       }
     }
 
