@@ -14,7 +14,6 @@ import { getDueWords, reviewWord } from './srs/sm2';
 import { syncWithGist } from './sync/gist';
 import { syncWithCloudflare, updateReminderSubscription } from './sync/cloudflare';
 import { getTelegramUserId, hapticSuccess, hapticTap, hapticWarning } from './utils/tg';
-import { prefetchWordAudio, speakEnglish } from './utils/speech';
 import { GlassSelect } from './components/GlassSelect';
 
 type Tab = 'study' | 'dictionary' | 'stats' | 'settings';
@@ -102,15 +101,6 @@ export function App() {
   const dueWords = useMemo(() => getDueWords(scopedWords), [scopedWords]);
   const currentCard = dueWords[0] || null;
   const nextCard = dueWords[1] || null;
-
-  useEffect(() => {
-    if (currentCard?.word) {
-      prefetchWordAudio(currentCard.word);
-    }
-    if (nextCard?.word) {
-      prefetchWordAudio(nextCard.word);
-    }
-  }, [currentCard?.word, nextCard?.word]);
 
   const masteredCount = useMemo(
     () => words.filter((w) => (w.srsData?.reps || 0) >= 3 && (w.srsData?.stability || 0) >= 7).length,
@@ -291,11 +281,6 @@ export function App() {
     }
   }
 
-  function speak(text: string) {
-    hapticTap();
-    speakEnglish(text);
-  }
-
   function shareProgress() {
     hapticTap();
     const text = `🔥 Стрик ${stats.streak || 1} дн. | Повторил ${stats.reviewedToday} слов сегодня (всего ${words.length}) с сериалов в @lyazgin_esl_bot!`;
@@ -440,16 +425,6 @@ export function App() {
                   <div>
                     <div className="card-word-row">
                       <div className="card-word">{currentCard.word}</div>
-                      <button
-                        className="speak-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          speak(currentCard.word);
-                        }}
-                        title="Произнести"
-                      >
-                        🔊
-                      </button>
                     </div>
 
                     {currentCard.context?.sentence && (
@@ -543,13 +518,6 @@ export function App() {
                   )}
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    className="speak-btn"
-                    style={{ padding: '5px 8px', fontSize: 13 }}
-                    onClick={() => speak(w.word)}
-                  >
-                    🔊
-                  </button>
                   <button
                     className="speak-btn"
                     style={{ padding: '5px 8px', fontSize: 12 }}
