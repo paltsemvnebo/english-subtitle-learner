@@ -1,7 +1,7 @@
 /** Main content script (ISOLATED world) - orchestrates subtitle detection, overlay, and background messaging */
 
 import { siteAdapterRegistry } from './detectors';
-import { parseSubtitles } from './parsers';
+import { isNonDialogueTrack, parseSubtitles } from './parsers';
 import { getOverlay, SubtitleBar, type SubtitleDisplayMode } from './overlay';
 import type {
   ExtensionSettings,
@@ -302,6 +302,9 @@ function detectTrackLanguage(track: SubtitleTrack): string {
 }
 
 function addOrMergeTrack(track: SubtitleTrack, mergeSegments = false): void {
+  if (isNonDialogueTrack(track)) {
+    return;
+  }
   track.language = detectTrackLanguage(track);
   if (!track.label) {
     track.label =
@@ -511,8 +514,9 @@ async function detectAndSetupSubtitles(): Promise<void> {
       }
     }
 
-    // Also scan inline scripts for .vtt / .srt URLs (common in PlayerJS / Uppod on LordSerials/HDRezka)
-    if (currentSubtitles.length === 0) {
+    // Also scan inline scripts for .vtt / .srt URLs if no English track found yet
+    const hasEnglish = currentSubtitles.some((t) => (t.language || '').toLowerCase().startsWith('en'));
+    if (!hasEnglish) {
       await scanInlineScriptsForSubtitles();
     }
   } catch (error) {
@@ -557,6 +561,7 @@ async function scanInlineScriptsForSubtitles(): Promise<void> {
 
     for (const item of uniqueCandidates) {
       const normalizedUrl = item.url.startsWith('//') ? `${location.protocol}${item.url}` : item.url;
+      if (/(?:thumbnails?|thumbs?|sprites?|storyboard|preview)/i.test(normalizedUrl)) continue;
       if (seenUrls.has(normalizedUrl)) continue;
       seenUrls.add(normalizedUrl);
       try {
@@ -585,6 +590,37 @@ function setupVideoTracking(video: HTMLVideoElement): void {
   video.addEventListener('seeked', updateCurrentCueDisplay);
   video.addEventListener('pause', () => subtitleBar?.setPaused(true));
   video.addEventListener('play', () => subtitleBar?.setPaused(false));
+
+  // Automatically pick up dynamically added HTML5 TextTracks (<track> / addTextTrack)
+  const captureTextTrack = (tt: TextTrack) => {
+    if (!tt || (tt.kind !== 'subtitles' && tt.kind !== 'captions')) return;
+    if (tt.mode === 'disabled') tt.mode = 'hidden';
+    const extract = () => {
+      if (!tt.cues || tt.cues.length === 0) return;
+      const cues: SubtitleCue[] = [];
+      for (let i = 0; i < tt.cues.length; i++) {
+        const c = tt.cues[i] as VTTCue;
+        const text = (c.text || '').trim();
+        if (text) cues.push({ startTime: c.startTime, endTime: c.endTime, text });
+      }
+      if (cues.length > 0) {
+        addOrMergeTrack({
+          id: `texttrack-${tt.language || 'unk'}-${cues.length}`,
+          label: tt.label || undefined,
+          language: tt.language || 'en',
+          kind: tt.kind as SubtitleTrack['kind'],
+          cues,
+          source: 'track-element',
+        });
+      }
+    };
+    if (tt.cues && tt.cues.length > 0) extract();
+    else setTimeout(extract, 350);
+  };
+
+  video.textTracks?.addEventListener?.('addtrack', (e: TrackEvent) => {
+    if (e.track) captureTextTrack(e.track);
+  });
 
   // Live DOM caption observer (YouTube .ytp-caption-segment + VideoJS/JWPlayer/Plyr)
   setupDOMCaptionObserver();

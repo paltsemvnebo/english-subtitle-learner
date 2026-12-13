@@ -98,6 +98,7 @@ export class GenericAdapter extends BaseSiteAdapter {
 
       for (const entry of entries) {
         const url = entry.name;
+        if (/(?:thumbnails?|thumbs?|sprites?|storyboard|preview)/i.test(url)) continue;
         const isSubtitle = subtitleExtensions.some(ext => url.includes(ext));
         if (!isSubtitle) continue;
 

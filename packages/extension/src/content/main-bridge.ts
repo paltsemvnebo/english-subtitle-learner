@@ -11,8 +11,12 @@
 
   const BRIDGE_SOURCE = 'ESL_MAIN_BRIDGE';
 
+  function isNonSubtitleUrl(url: string): boolean {
+    return /(?:thumbnails?|thumbs?|sprites?|storyboard|preview)/i.test(url);
+  }
+
   function isSubtitleUrl(url: string): boolean {
-    if (!url) return false;
+    if (!url || isNonSubtitleUrl(url)) return false;
     return (
       /\.(vtt|srt|ass|ssa|webvtt)(\?|$|#)/i.test(url) ||
       /\/api\/timedtext/i.test(url) ||
@@ -20,6 +24,43 @@
       /subtitle|captions?|subs\//i.test(url) ||
       /\.m3u8(\?|$|#)/i.test(url)
     );
+  }
+
+  function inferLanguageFromLabel(label?: string): string | undefined {
+    if (!label) return undefined;
+    const l = label.toLowerCase();
+    if (/english|англ|^en\b/i.test(l)) return 'en';
+    if (/рус|russian|^ru\b/i.test(l)) return 'ru';
+    if (/укр|ukrain|^uk\b|^ua\b/i.test(l)) return 'uk';
+    return undefined;
+  }
+
+  function extractLabeledPlayerTracks(rawText: string): Array<{ url: string; language?: string; label: string }> {
+    if (!rawText || !rawText.includes('[') || !/\.(vtt|srt|ass)/i.test(rawText)) {
+      return [];
+    }
+    const text = rawText.replace(/\\\//g, '/');
+    const regex = /\[([^\]]{1,40})\]((?:https?:)?\/\/[^"',\s\\<>]+\.(?:vtt|srt|ass)(?:\?[^"',\s\\<>]*)?)/gi;
+    const found: Array<{ url: string; language?: string; label: string }> = [];
+    const seen = new Set<string>();
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(text)) !== null) {
+      const label = match[1].trim();
+      let trackUrl = match[2].trim();
+      if (trackUrl.startsWith('//')) {
+        trackUrl = `${window.location.protocol}${trackUrl}`;
+      }
+      if (!trackUrl || isNonSubtitleUrl(trackUrl) || seen.has(trackUrl)) continue;
+      seen.add(trackUrl);
+      found.push({
+        url: trackUrl,
+        label,
+        language: inferLanguageFromLabel(label),
+      });
+    }
+    // Skip whole-season bulk dumps
+    if (found.length > 6) return [];
+    return found;
   }
 
   function looksLikeSubtitleBody(text: string): boolean {
@@ -34,6 +75,15 @@
 
   function emitSubtitleResponse(url: string, content: string, contentType?: string | null) {
     if (!content) return;
+    if (isNonSubtitleUrl(url)) return;
+
+    // Extract PlayerJS / HDRezka / Uppod [Label]url subtitle lists from dynamic player JSON/JS responses
+    const labeledTracks = extractLabeledPlayerTracks(content);
+    if (labeledTracks.length > 0) {
+      for (const t of labeledTracks) {
+        fetchAndEmitTrack(t.url, t.language, t.label);
+      }
+    }
     // If this is an HLS master/media playlist with subtitle tracks, extract their URLs
     if (content.includes('#EXTM3U') && content.includes('TYPE=SUBTITLES')) {
       const lines = content.split(/\r?\n/);

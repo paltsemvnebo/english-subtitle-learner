@@ -27,7 +27,8 @@ export class HDRezkaAdapter extends BaseSiteAdapter {
   }
 
   matches(): boolean {
-    return REZKA_HOSTNAMES.some(h => window.location.hostname.includes(h));
+    const host = window.location.hostname.toLowerCase();
+    return REZKA_HOSTNAMES.some(h => host.includes(h)) || /rezka/i.test(host);
   }
 
   async detect(): Promise<SubtitleDetectionResult> {
@@ -249,6 +250,7 @@ export class HDRezkaAdapter extends BaseSiteAdapter {
 
       for (const entry of entries) {
         const url = entry.name;
+        if (/(?:thumbnails?|thumbs?|sprites?|storyboard|preview)/i.test(url)) continue;
         const isSubtitle = subtitleExtensions.some(ext => url.includes(ext));
         if (!isSubtitle) continue;
 

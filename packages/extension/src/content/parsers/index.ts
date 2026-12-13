@@ -306,36 +306,61 @@ export function parseJSON(content: string, url?: string): SubtitleTrack | null {
   }
 }
 
+/** Detect non-dialogue tracks (seek-bar thumbnail sprites #xywh=, bare image/URL cues, metadata) */
+export function isNonDialogueTrack(track: SubtitleTrack): boolean {
+  if (track.kind === 'metadata' || track.kind === 'chapters' || track.kind === 'descriptions') {
+    return true;
+  }
+  const sample = track.cues
+    .map((c) => c.text.trim())
+    .filter(Boolean)
+    .slice(0, 15);
+  if (sample.length === 0) return true;
+
+  let nonDialogueCount = 0;
+  for (const text of sample) {
+    if (
+      /#xywh=\d+,\d+/i.test(text) ||
+      /\.(?:jpe?g|png|webp|gif|bmp|svg)(?:$|\?|#)/i.test(text) ||
+      /^https?:\/\/\S+$/i.test(text) ||
+      /^data:image\//i.test(text)
+    ) {
+      nonDialogueCount++;
+    }
+  }
+
+  return nonDialogueCount / sample.length >= 0.5;
+}
+
 /** Auto-detect format and parse */
 export function parseSubtitles(content: string, url?: string): SubtitleTrack | null {
   const trimmed = content.trim();
+  let track: SubtitleTrack | null = null;
 
   // WebVTT
   if (trimmed.startsWith('WEBVTT')) {
-    return parseWebVTT(content, url);
+    track = parseWebVTT(content, url);
+  } else if (/^\d+\s*$/.test(trimmed.split('\n')[0])) {
+    // SRT (starts with number)
+    track = parseSRT(content, url);
+  } else if (trimmed.startsWith('[Script Info]') || trimmed.startsWith('[V4+ Styles]')) {
+    // ASS/SSA
+    track = parseASS(content, url);
+  } else if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    // JSON
+    track = parseJSON(content, url);
+  } else if (
+    trimmed.startsWith('<') &&
+    (trimmed.includes('<transcript') || trimmed.includes('<text ') || trimmed.includes('<timedtext') || trimmed.includes('<p '))
+  ) {
+    // XML timedtext (YouTube <transcript><text> or srv3 <timedtext><body><p t="..." d="...">)
+    track = parseTimedTextXML(content, url);
   }
 
-  // SRT (starts with number)
-  if (/^\d+\s*$/.test(trimmed.split('\n')[0])) {
-    return parseSRT(content, url);
+  if (track && isNonDialogueTrack(track)) {
+    return null;
   }
-
-  // ASS/SSA
-  if (trimmed.startsWith('[Script Info]') || trimmed.startsWith('[V4+ Styles]')) {
-    return parseASS(content, url);
-  }
-
-  // JSON
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    return parseJSON(content, url);
-  }
-
-  // XML timedtext (YouTube <transcript><text> or srv3 <timedtext><body><p t="..." d="...">)
-  if (trimmed.startsWith('<') && (trimmed.includes('<transcript') || trimmed.includes('<text ') || trimmed.includes('<timedtext') || trimmed.includes('<p '))) {
-    return parseTimedTextXML(content, url);
-  }
-
-  return null;
+  return track;
 }
 
 /** Parse YouTube XML timedtext (srv1/srv2/srv3) */

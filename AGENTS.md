@@ -104,8 +104,10 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
    - `main-bridge.ts` runs in `world: "MAIN"` (`document_start`, `all_frames: true`) to intercept `fetch`/`XHR`/HLS `.m3u8` and read `movie_player.getPlayerResponse()` / `uppod`.
    - `content/index.ts` runs in `ISOLATED` world (`document_idle`, `all_frames: true`) because only `ISOLATED` has access to `chrome.runtime` and `chrome.storage`.
    - Never merge them back into `MAIN` world.
-2. **Bulk Script Playlist Filter:**
+2. **Bulk Script & Thumbnail Sprite VTT Filters:**
    - Sites like LordSerials embed 80–115 episode subtitle URLs in inline `<script>` tags. `scanInlineScriptsForSubtitles()` intentionally skips any script with `> 4` subtitle URLs and waits for the active episode's network request.
+   - HTML5 players (HDRezka/Voidboost, PlayerJS, etc.) load seek-bar preview thumbnail `.vtt` files whose cues are image URLs / sprite coordinates (`...jpg#xywh=0,0,160,90`). `isNonDialogueTrack()` in `parsers/index.ts` and `addOrMergeTrack()` in `content/index.ts` **must** always reject `metadata`/`chapters` and image/URL cues so preview sprites never masquerade as English subtitles.
+   - `main-bridge.ts` extracts `[Label]url` configs from dynamic JSON/JS player responses and `setupVideoTracking()` subscribes to `video.textTracks` (`addtrack`) universally across domains (plus `/rezka/i` mirror matching in `hdrezka.ts`).
 3. **Shadow DOM UI Isolation & Subtitles UX (Never Break):**
    - All in-player UI (`esl-subtitle-host`, `esl-controls-host`, `esl-overlay-host`) renders inside **custom-tag open Shadow DOM** (`createShadowWidget` in `shadow-host.ts`) with `styles.css?inline`. Never put `!important` on `:host { all: initial; }` — inner shadow `:host !important` overrides outer inline `host.style.setProperty(..., 'important')` (`position`, `bottom`, `right`, `z-index`) and collapses widgets to static flow.
    - Keep apostrophes inside English contractions (`I'm`, `don't`, `it's`) as single `.esl-subtitle-word` spans.
