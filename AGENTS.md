@@ -131,7 +131,7 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
 
 ### Completed (v1.0.x Ready for Beta & Reels)
 - **Chrome Extension (`english-subtitle-learner-v1.0.0.zip`):**
-  - Full **Shadow DOM CSS isolation** (`<esl-subtitle-host>`, `<esl-controls-host>`, `<esl-overlay-host>`) + `ResizeObserver` responsive scaling across mini-players and fullscreen (tested on YouTube, LordSerials, LordFilm).
+  - Full **Shadow DOM CSS isolation** (`<esl-subtitle-host>`, `<esl-controls-host>`, `<esl-overlay-host>`) + `ResizeObserver` responsive scaling across mini-players and fullscreen (tested on YouTube, LordSerials, LordFilm, Rezka mirror `rezka-ua.tv`).
   - Dual subtitles (`EN+RU` / `EN` / `RU`), hover-pause, click-pause, phrase drag-selection, paused `←`/`→` frame+cue navigation, draggable collapsible `E` corner menu (`controlsOffset`), scale & move mode, clean media title extraction, Ukrainian/Cyrillic track disambiguation.
   - **iOS Glass Popup redesign:** `<GlassSelect>`, live tab dashboard, first-run onboarding checklist + YouTube demo button, live subtitle preview, **1-click Telegram deep-link (`?startapp=CODE`) + offline SVG QR code**.
   - **OpenRouter BYOK Smart Translation (`✨ Сленг`):** user-provided free API key for contextual slang/idiom explanations in both video tooltip and Popup translator (while keeping Google Translate free & instant by default).
