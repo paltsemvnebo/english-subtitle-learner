@@ -429,13 +429,13 @@ function setupContextMenus(): void {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: 'esl-translate-selection',
-      title: 'Translate with English Subtitle Learner',
+      title: 'Перевести через English Subtitle Learner',
       contexts: ['selection'],
     });
 
     chrome.contextMenus.create({
       id: 'esl-add-to-dictionary',
-      title: 'Add to dictionary',
+      title: 'Добавить в словарь English Subtitle Learner',
       contexts: ['selection'],
     });
   });
@@ -476,7 +476,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
         type: 'basic',
         iconUrl: chrome.runtime.getURL('src/assets/icons/icon-48.png'),
         title: 'English Subtitle Learner',
-        message: `"${text}" added to dictionary`,
+        message: `«${text}» добавлено в словарь`,
       });
     } catch (e) {
       console.error('[ESL] Context menu add failed:', e);
