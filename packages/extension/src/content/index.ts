@@ -94,8 +94,15 @@ async function init(): Promise<void> {
   setupGlobalClickDismiss();
   setupKeyboardNavigation();
 
-  // Ask MAIN bridge to scan player globals
-  window.postMessage({ source: 'ESL_ISOLATED', type: 'SCAN_PLAYER_GLOBALS' }, '*');
+  // Ask MAIN bridge to scan player globals (and auto-enable English captions on YouTube)
+  window.postMessage(
+    {
+      source: 'ESL_ISOLATED',
+      type: 'SCAN_PLAYER_GLOBALS',
+      payload: { allowAutoActivate: currentSettings.ui.showSubtitleOverlay !== false },
+    },
+    '*'
+  );
 
   await detectAndSetupSubtitles();
 
@@ -370,8 +377,10 @@ function addOrMergeTrack(track: SubtitleTrack, mergeSegments = false): void {
 
   currentCues = currentSubtitles[activeTrackIndex]?.cues || [];
   ensureVideoAttached();
+  updateNativeCaptionsVisibility();
   const activeLang = currentSubtitles[activeTrackIndex]?.language?.toUpperCase() || '';
   subtitleBar?.setStatusText(`ESL: ${activeLang || currentSubtitles.length + ' трек'}`, true);
+  updateCurrentCueDisplay();
   console.log('[ESL] Track added:', track.language, track.cues.length, 'cues');
 }
 
@@ -717,8 +726,8 @@ function setupDOMCaptionObserver(): void {
 
   let lastText = '';
   const syncDOMCaptions = () => {
-    // If timed cues are actively driving the bar, don't overwrite them
-    if (hasActiveTimedCue) return;
+    // If timed cues are loaded/active, don't overwrite them with DOM text
+    if (hasActiveTimedCue || currentCues.length > 0) return;
 
     const selectors = [
       '.ytp-caption-window-container .ytp-caption-segment',
@@ -756,6 +765,28 @@ function setupDOMCaptionObserver(): void {
 
     if (text !== lastText) {
       lastText = text;
+      const targetLang = (currentSettings.targetLanguage || 'ru').toLowerCase();
+      const cyrillicCount = (text.match(/[а-яА-ЯёЁіїєґІЇЄҐўЎ]/g) || []).length;
+      const latinCount = (text.match(/[a-zA-Z]/g) || []).length;
+      const isRussianDomCaption = targetLang === 'ru' && cyrillicCount > latinCount && !/[іїєґІЇЄҐ]/.test(text);
+
+      if (isRussianDomCaption) {
+        // Never translate Russian DOM captions into Russian again (prevents RU+RU double lines)
+        if (/youtube\.com/i.test(window.location.hostname)) {
+          window.postMessage(
+            {
+              source: 'ESL_ISOLATED',
+              type: 'SCAN_PLAYER_GLOBALS',
+              payload: { allowAutoActivate: currentSettings.ui.showSubtitleOverlay !== false, forceYouTubeEnglish: true },
+            },
+            '*'
+          );
+        }
+        subtitleBar?.setStatusText('ESL: переключите CC на EN', false);
+        subtitleBar?.updateCue(null, text);
+        return;
+      }
+
       subtitleBar?.setStatusText('ESL: живые субтитры', true);
       const now = activeVideo ? activeVideo.currentTime : 0;
       const domCue = { startTime: now, endTime: now + 5, text };
@@ -1062,7 +1093,14 @@ new MutationObserver(() => {
     seenUrls.clear();
     subtitleBar?.updateCue(null);
     setTimeout(() => {
-      window.postMessage({ source: 'ESL_ISOLATED', type: 'SCAN_PLAYER_GLOBALS' }, '*');
+      window.postMessage(
+        {
+          source: 'ESL_ISOLATED',
+          type: 'SCAN_PLAYER_GLOBALS',
+          payload: { allowAutoActivate: currentSettings.ui.showSubtitleOverlay !== false },
+        },
+        '*'
+      );
       detectAndSetupSubtitles();
     }, 800);
   }

@@ -51,26 +51,37 @@ export class YouTubeAdapter extends BaseSiteAdapter {
     };
   }
 
-  /** Extract subtitle info from ytInitialData */
+  /** Extract subtitle info from ytInitialPlayerResponse / ytInitialData */
   private async extractFromYTInitialData(): Promise<SubtitleTrack[]> {
     const tracks: SubtitleTrack[] = [];
 
     try {
-      // ytInitialData is loaded in a script tag
       const scripts = document.querySelectorAll('script');
       for (const script of scripts) {
         const content = script.textContent || '';
-        if (content.includes('ytInitialData') || content.includes('ytcfg')) {
-          // Try to extract caption tracks from the data
+        if (
+          content.includes('captionTracks') &&
+          (content.includes('ytInitialPlayerResponse') || content.includes('ytInitialData') || content.includes('ytcfg'))
+        ) {
           const captionTracks = this.parseCaptionTracks(content);
-          for (const ct of captionTracks) {
-            if (ct.url) {
-              const subtitleContent = await this.fetchSubtitleContent(ct.url);
-              if (subtitleContent) {
-                const parsed = parseSubtitles(subtitleContent, ct.url);
-                if (parsed) {
-                  tracks.push(parsed);
-                }
+          const enManual = captionTracks.find((t) => t.language.toLowerCase().startsWith('en') && !t.isAsr);
+          const enAsr = captionTracks.find((t) => t.language.toLowerCase().startsWith('en'));
+          const ruTrack = captionTracks.find((t) => t.language.toLowerCase().startsWith('ru'));
+
+          const prioritized = [enManual, enAsr, ruTrack].filter(
+            (item, idx, arr): item is NonNullable<typeof item> =>
+              !!item && arr.findIndex((x) => x?.url === item.url) === idx
+          );
+
+          for (const ct of prioritized) {
+            const fetchUrl = ct.url.includes('fmt=') ? ct.url : `${ct.url}&fmt=json3`;
+            const subtitleContent = await this.fetchSubtitleContent(fetchUrl);
+            if (subtitleContent && subtitleContent.trim().length > 5) {
+              const parsed = parseSubtitles(subtitleContent, fetchUrl);
+              if (parsed && parsed.cues.length > 0) {
+                parsed.language = ct.language || parsed.language;
+                if (ct.label) parsed.label = ct.label;
+                tracks.push(parsed);
               }
             }
           }
@@ -83,33 +94,65 @@ export class YouTubeAdapter extends BaseSiteAdapter {
     return tracks;
   }
 
-  private parseCaptionTracks(data: string): Array<{ url: string; language: string; label?: string }> {
-    const tracks: Array<{ url: string; language: string; label?: string }> = [];
+  private parseCaptionTracks(
+    data: string
+  ): Array<{ url: string; language: string; label?: string; isAsr?: boolean }> {
+    const tracks: Array<{ url: string; language: string; label?: string; isAsr?: boolean }> = [];
+    const marker = '"captionTracks":';
+    const idx = data.indexOf(marker);
+    if (idx === -1) return tracks;
 
-    // Look for captionTracks in various formats
-    const patterns = [
-      /"captionTracks"\s*:\s*(\[.*?\])/,
-      /"captions"\s*:\s*\{.*?"playerCaptionsTracklistRenderer"\s*:\s*\{.*?"captionTracks"\s*:\s*(\[.*?\])/,
-    ];
+    const arrStart = data.indexOf('[', idx + marker.length);
+    if (arrStart === -1) return tracks;
 
-    for (const pattern of patterns) {
-      const match = data.match(pattern);
-      if (match) {
-        try {
-          const captionData = JSON.parse(match[1]);
-          for (const ct of captionData) {
-            if (ct.baseUrl || ct.url) {
-              tracks.push({
-                url: ct.baseUrl || ct.url,
-                language: ct.languageCode || ct.language || 'en',
-                label: ct.name?.simpleText || ct.name || undefined,
-              });
-            }
-          }
-        } catch {
-          // Ignore parse errors
+    // Extract balanced JSON array (strings inside "runs":[...] contain nested brackets)
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let arrEnd = -1;
+    for (let i = arrStart; i < data.length && i < arrStart + 40000; i++) {
+      const ch = data[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        continue;
+      }
+      if (inString) continue;
+      if (ch === '[') depth++;
+      else if (ch === ']') {
+        depth--;
+        if (depth === 0) {
+          arrEnd = i;
+          break;
         }
       }
+    }
+
+    if (arrEnd === -1) return tracks;
+
+    try {
+      const captionData = JSON.parse(data.slice(arrStart, arrEnd + 1));
+      if (Array.isArray(captionData)) {
+        for (const ct of captionData) {
+          if (ct?.baseUrl || ct?.url) {
+            tracks.push({
+              url: ct.baseUrl || ct.url,
+              language: ct.languageCode || ct.language || 'en',
+              label: ct.name?.simpleText || ct.name?.runs?.[0]?.text || undefined,
+              isAsr: ct.kind === 'asr',
+            });
+          }
+        }
+      }
+    } catch {
+      // Ignore parse errors
     }
 
     return tracks;

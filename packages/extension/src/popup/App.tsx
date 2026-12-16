@@ -602,7 +602,7 @@ function DictionaryTab({
             <div className="onboarding-step">
               <div className="onboarding-step-left">
                 <span className={`step-num ${totalWords > 0 ? 'done' : ''}`}>{totalWords > 0 ? '✓' : '2'}</span>
-                <span>Наведи на слово или протяни фразу и сохрани</span>
+                <span>Кликни на значок <b>E</b> в углу видео или сразу на слово/фразу</span>
               </div>
             </div>
             <div className="onboarding-step">

@@ -118,16 +118,23 @@ export function OptionsApp() {
         <div className="steps-grid">
           <div className="step-card">
             <span className="step-badge">1</span>
-            <div className="step-title">Открой видео с субтитрами</div>
+            <div className="step-title">Открой видео (YouTube / сериал)</div>
             <div className="step-desc">
-              Работает на YouTube, HDRezka, LordSerials, LordFilm, KinoGo и других HTML5/HLS плеерах.
+              На YouTube субтитры включатся и подгрузятся сами. На других сайтах (HDRezka, LordFilm и др.) просто выбери английские субтитры в плеере.
+            </div>
+          </div>
+          <div className="step-card">
+            <span className="step-badge">E</span>
+            <div className="step-title">Значок «E» в углу видео</div>
+            <div className="step-desc">
+              В правом верхнем углу плеера есть круглая кнопка «E» — нажми её, чтобы сменить режим (EN+RU / EN / RU), размер или подвинуть субтитры. Кнопку «E» тоже можно перетащить.
             </div>
           </div>
           <div className="step-card">
             <span className="step-badge">2</span>
             <div className="step-title">Кликай слова и протягивай фразы</div>
             <div className="step-desc">
-              Видео само встанет на паузу. Нажимай на слово или выдели целую фразу и сохраняй в словарь.
+              Видео само встанет на паузу при наведении. Нажимай на слово или выдели фразу и сохрани в свой словарь.
             </div>
           </div>
           <div className="step-card">

@@ -70,7 +70,140 @@
     if (/^\d+\s*\r?\n\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(head)) return true;
     if (head.startsWith('[Script Info]')) return true;
     if (head.includes('"wireMagic"') && head.includes('"pb3"')) return true;
+    if (head.startsWith('<') && (head.includes('<transcript') || head.includes('<timedtext'))) return true;
     return false;
+  }
+
+  let allowAutoActivateYouTube = true;
+  let ytEnLoadedForVideoId = '';
+  let ytPlayerActivatedForVideoId = '';
+  let ytAutoRetryTimers: ReturnType<typeof setTimeout>[] = [];
+
+  function getYouTubeVideoId(): string {
+    if (!/youtube\.com|youtu\.be/i.test(window.location.hostname)) return '';
+    try {
+      const v = new URLSearchParams(window.location.search).get('v');
+      if (v) return v;
+      const m = window.location.pathname.match(/\/(?:shorts|embed|live)\/([^/?#]+)/);
+      if (m?.[1]) return m[1];
+    } catch {}
+    return window.location.href;
+  }
+
+  function clearYouTubeRetryTimers() {
+    for (const t of ytAutoRetryTimers) clearTimeout(t);
+    ytAutoRetryTimers = [];
+  }
+
+  function markTrackIfEnglishYouTube(url: string, content: string, language?: string) {
+    const vid = getYouTubeVideoId();
+    if (!vid) return;
+    let lang = (language || '').toLowerCase();
+    if (!lang && url) {
+      try {
+        lang = (new URL(url, window.location.href).searchParams.get('lang') || '').toLowerCase();
+      } catch {}
+    }
+    const isEn = lang.startsWith('en') || (!lang && /[a-zA-Z]{3,}/.test(content.slice(0, 400)));
+    if (isEn && (content.includes('"events"') || content.includes('<text') || content.includes('<p ') || content.includes('WEBVTT'))) {
+      ytEnLoadedForVideoId = vid;
+    }
+  }
+
+  function pickEssentialYouTubeTracks(captionTracks: any[]): Array<{ url: string; language?: string; label?: string }> {
+    if (!Array.isArray(captionTracks) || captionTracks.length === 0) return [];
+
+    const normalized = captionTracks
+      .filter((ct) => ct?.baseUrl)
+      .map((ct) => ({
+        url: String(ct.baseUrl),
+        language: String(ct.languageCode || ''),
+        kind: String(ct.kind || ''),
+        label: ct.name?.simpleText || ct.name?.runs?.[0]?.text || undefined,
+      }));
+
+    const enManual = normalized.find(
+      (t) => t.language.toLowerCase().startsWith('en') && t.kind !== 'asr'
+    );
+    const enAsr = normalized.find((t) => t.language.toLowerCase().startsWith('en'));
+    const ruTrack =
+      normalized.find((t) => t.language.toLowerCase().startsWith('ru') && t.kind !== 'asr') ||
+      normalized.find((t) => t.language.toLowerCase().startsWith('ru'));
+
+    const picked: Array<{ url: string; language?: string; label?: string }> = [];
+    const seen = new Set<string>();
+    for (const item of [enManual, enAsr, ruTrack]) {
+      if (item && !seen.has(item.url)) {
+        seen.add(item.url);
+        picked.push({ url: item.url, language: item.language, label: item.label });
+      }
+    }
+    return picked;
+  }
+
+  function activateYouTubeCaptionsTrack(expectedVid: string): boolean {
+    if (!allowAutoActivateYouTube) return true;
+    if (!expectedVid || ytEnLoadedForVideoId === expectedVid || ytPlayerActivatedForVideoId === expectedVid) {
+      return true;
+    }
+    const moviePlayer = document.getElementById('movie_player') as any;
+    if (!moviePlayer || typeof moviePlayer.getOption !== 'function' || typeof moviePlayer.setOption !== 'function') {
+      return false;
+    }
+
+    try {
+      if (typeof moviePlayer.loadModule === 'function') {
+        moviePlayer.loadModule('captions');
+      }
+      const tracklist = moviePlayer.getOption('captions', 'tracklist');
+      if (!Array.isArray(tracklist) || tracklist.length === 0) {
+        return false;
+      }
+
+      const enTrack =
+        tracklist.find((t: any) => String(t?.languageCode || '').toLowerCase() === 'en' && t?.kind !== 'asr') ||
+        tracklist.find((t: any) => String(t?.languageCode || '').toLowerCase().startsWith('en') && t?.kind !== 'asr') ||
+        tracklist.find((t: any) => String(t?.languageCode || '').toLowerCase().startsWith('en'));
+
+      if (!enTrack) {
+        // Video has no English captions at all
+        ytPlayerActivatedForVideoId = expectedVid;
+        return true;
+      }
+
+      const currentTrack = moviePlayer.getOption('captions', 'track');
+      const currentLang = String(currentTrack?.languageCode || '').toLowerCase();
+      if (!currentLang.startsWith('en')) {
+        moviePlayer.setOption('captions', 'track', {
+          languageCode: enTrack.languageCode,
+          ...(enTrack.kind ? { kind: enTrack.kind } : {}),
+          ...(enTrack.vssId ? { vssId: enTrack.vssId } : {}),
+        });
+      }
+      ytPlayerActivatedForVideoId = expectedVid;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function scheduleYouTubeAutoActivation(forceRetry = false) {
+    const vid = getYouTubeVideoId();
+    if (!vid || !allowAutoActivateYouTube) return;
+    if (forceRetry && ytPlayerActivatedForVideoId === vid && ytEnLoadedForVideoId !== vid) {
+      ytPlayerActivatedForVideoId = '';
+    }
+    if (ytEnLoadedForVideoId === vid || ytPlayerActivatedForVideoId === vid) return;
+
+    clearYouTubeRetryTimers();
+    const delays = [350, 1000, 2200, 4000];
+    for (const delay of delays) {
+      const timer = setTimeout(() => {
+        if (getYouTubeVideoId() !== vid) return;
+        activateYouTubeCaptionsTrack(vid);
+      }, delay);
+      ytAutoRetryTimers.push(timer);
+    }
   }
 
   function emitSubtitleResponse(url: string, content: string, contentType?: string | null) {
@@ -122,7 +255,20 @@
       return;
     }
 
+    // Intercept YouTube player JSON responses (initial & SPA navigation)
+    if (/youtubei\/v\d+\/player/i.test(url) && content.includes('captionTracks')) {
+      try {
+        const ytJson = JSON.parse(content);
+        const captionTracks = ytJson?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+        for (const t of pickEssentialYouTubeTracks(captionTracks)) {
+          fetchAndEmitTrack(t.url, t.language, t.label);
+        }
+        scheduleYouTubeAutoActivation();
+      } catch {}
+    }
+
     if (!isSubtitleUrl(url) && !looksLikeSubtitleBody(content)) return;
+    markTrackIfEnglishYouTube(url, content);
     window.postMessage(
       {
         source: BRIDGE_SOURCE,
@@ -176,8 +322,16 @@
       this.addEventListener('load', function () {
         try {
           const url: string = (this as any).__eslUrl || this.responseURL || '';
+          let responseText = '';
           if (this.responseType === '' || this.responseType === 'text') {
-            emitSubtitleResponse(url, this.responseText, this.getResponseHeader('content-type'));
+            responseText = this.responseText;
+          } else if (this.responseType === 'json' && this.response) {
+            responseText = JSON.stringify(this.response);
+          } else if (this.responseType === 'arraybuffer' && this.response instanceof ArrayBuffer) {
+            responseText = new TextDecoder().decode(this.response);
+          }
+          if (responseText) {
+            emitSubtitleResponse(url, responseText, this.getResponseHeader('content-type'));
           }
         } catch {
           // Ignore cross-origin or binary responses
@@ -199,9 +353,20 @@
           ? `${url}&fmt=json3`
           : url;
       const resp = await originalFetch(fetchUrl);
-      if (!resp.ok) return;
+      if (!resp.ok) {
+        if (url.includes('youtube.com/api/timedtext')) scheduleYouTubeAutoActivation();
+        return;
+      }
       const text = await resp.text();
-      if (!text) return;
+      if (!text || text.trim().length < 5) {
+        // YouTube returns 0 bytes when &pot= PoToken is required -> activate via movie_player
+        if (url.includes('youtube.com/api/timedtext')) {
+          fetchedPlayerUrls.delete(url);
+          scheduleYouTubeAutoActivation();
+        }
+        return;
+      }
+      markTrackIfEnglishYouTube(fetchUrl, text, language);
       window.postMessage(
         {
           source: BRIDGE_SOURCE,
@@ -235,15 +400,10 @@
 
       const captionTracks = ytResp?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
       if (Array.isArray(captionTracks)) {
-        for (const ct of captionTracks) {
-          if (ct?.baseUrl) {
-            tracks.push({
-              url: ct.baseUrl,
-              language: ct.languageCode,
-              label: ct.name?.simpleText || ct.name?.runs?.[0]?.text,
-            });
-          }
-        }
+        tracks.push(...pickEssentialYouTubeTracks(captionTracks));
+        scheduleYouTubeAutoActivation();
+      } else if (getYouTubeVideoId()) {
+        scheduleYouTubeAutoActivation();
       }
 
       // Uppod / generic global playlist
@@ -268,14 +428,24 @@
   window.addEventListener('message', (event) => {
     if (event.source !== window) return;
     if (event.data?.source === 'ESL_ISOLATED' && event.data?.type === 'SCAN_PLAYER_GLOBALS') {
+      if (typeof event.data?.payload?.allowAutoActivate === 'boolean') {
+        allowAutoActivateYouTube = event.data.payload.allowAutoActivate;
+      }
       scanPlayerGlobals();
+      if (event.data?.payload?.forceYouTubeEnglish) {
+        scheduleYouTubeAutoActivation(true);
+      }
     }
+  });
+
+  window.addEventListener('yt-navigate-finish', () => {
+    setTimeout(scanPlayerGlobals, 350);
   });
 
   // Initial scan once DOM is ready
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => setTimeout(scanPlayerGlobals, 500));
+    document.addEventListener('DOMContentLoaded', () => setTimeout(scanPlayerGlobals, 450));
   } else {
-    setTimeout(scanPlayerGlobals, 500);
+    setTimeout(scanPlayerGlobals, 450);
   }
 })();
