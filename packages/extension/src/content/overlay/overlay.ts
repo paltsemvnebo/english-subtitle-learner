@@ -325,12 +325,21 @@ export class SubtitleHighlighter {
     }).join('');
   }
 
-  /** Attach click handlers to word elements in a container */
-  attachToContainer(container: Element, onWordClick: (word: string, element: Element, event: MouseEvent) => void): void {
+  /** Attach click (and optional hover) handlers to word elements in a container */
+  attachToContainer(
+    container: Element,
+    onWordClick: (word: string, element: Element, event: MouseEvent) => void,
+    trigger: 'click' | 'hover' | 'double-click' = 'click'
+  ): void {
     const wordElements = container.querySelectorAll('.esl-subtitle-word');
+    let hoverTimer: ReturnType<typeof setTimeout> | null = null;
 
     for (const el of wordElements) {
       el.addEventListener('click', (e) => {
+        if (hoverTimer) {
+          clearTimeout(hoverTimer);
+          hoverTimer = null;
+        }
         e.stopPropagation();
         const word = el.getAttribute('data-word');
         if (word) {
@@ -338,10 +347,24 @@ export class SubtitleHighlighter {
         }
       });
 
-      // Also support hover trigger
-      el.addEventListener('mouseenter', (e) => {
-        // Could trigger on hover if settings say so
-      });
+      if (trigger === 'hover') {
+        el.addEventListener('mouseenter', (e) => {
+          if (hoverTimer) clearTimeout(hoverTimer);
+          const word = el.getAttribute('data-word');
+          if (!word) return;
+          hoverTimer = setTimeout(() => {
+            hoverTimer = null;
+            onWordClick(word, el, e as MouseEvent);
+          }, 280);
+        });
+
+        el.addEventListener('mouseleave', () => {
+          if (hoverTimer) {
+            clearTimeout(hoverTimer);
+            hoverTimer = null;
+          }
+        });
+      }
     }
   }
 

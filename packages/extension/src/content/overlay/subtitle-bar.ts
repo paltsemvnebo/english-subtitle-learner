@@ -11,6 +11,7 @@ export interface SubtitleBarOptions {
   onPhraseSelect?: (phrase: string, cue: SubtitleCue, rect: DOMRect) => void;
   onHoverChange?: (hovering: boolean) => void;
   onModeChange?: (mode: SubtitleDisplayMode) => void;
+  onBlurChange?: (blur: boolean) => void;
   onNavigateCue?: (direction: -1 | 1) => void;
   onScaleChange?: (scale: number) => void;
   onOffsetChange?: (offset: { x: number; y: number }) => void;
@@ -31,12 +32,15 @@ export class SubtitleBar {
   private drawer: HTMLDivElement;
   private pill: HTMLDivElement;
   private modeBtn: HTMLButtonElement;
+  private blurBtn: HTMLButtonElement;
   private moveBtn: HTMLButtonElement;
   private scaleLabel: HTMLSpanElement;
   private video: HTMLVideoElement | null = null;
   private currentEnCue: SubtitleCue | null = null;
   private currentRuText: string | null = null;
   private mode: SubtitleDisplayMode = 'dual';
+  private blurRu = false;
+  private triggerMode: 'click' | 'hover' | 'double-click' = 'click';
   private scale = 1;
   private offset = { x: 0, y: 0 };
   private controlsOffset = { x: 0, y: 0 };
@@ -52,6 +56,7 @@ export class SubtitleBar {
   private onPhraseSelect?: SubtitleBarOptions['onPhraseSelect'];
   private onHoverChange?: SubtitleBarOptions['onHoverChange'];
   private onModeChange?: SubtitleBarOptions['onModeChange'];
+  private onBlurChange?: SubtitleBarOptions['onBlurChange'];
   private onNavigateCue?: SubtitleBarOptions['onNavigateCue'];
   private onScaleChange?: SubtitleBarOptions['onScaleChange'];
   private onOffsetChange?: SubtitleBarOptions['onOffsetChange'];
@@ -68,6 +73,7 @@ export class SubtitleBar {
     this.onPhraseSelect = options.onPhraseSelect;
     this.onHoverChange = options.onHoverChange;
     this.onModeChange = options.onModeChange;
+    this.onBlurChange = options.onBlurChange;
     this.onNavigateCue = options.onNavigateCue;
     this.onScaleChange = options.onScaleChange;
     this.onOffsetChange = options.onOffsetChange;
@@ -194,6 +200,19 @@ export class SubtitleBar {
       this.resetCollapseTimer();
     });
 
+    this.blurBtn = document.createElement('button');
+    this.blurBtn.type = 'button';
+    this.blurBtn.className = 'esl-move-btn';
+    this.blurBtn.textContent = '👁';
+    this.blurBtn.title = 'Спойлер-режим: размывать русский перевод до наведения';
+    this.blurBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const next = !this.blurRu;
+      this.setBlurTranslation(next);
+      this.onBlurChange?.(next);
+      this.resetCollapseTimer();
+    });
+
     this.moveBtn = document.createElement('button');
     this.moveBtn.type = 'button';
     this.moveBtn.className = 'esl-move-btn';
@@ -217,6 +236,7 @@ export class SubtitleBar {
 
     this.drawer.appendChild(scaleGroup);
     this.drawer.appendChild(this.modeBtn);
+    this.drawer.appendChild(this.blurBtn);
     this.drawer.appendChild(this.moveBtn);
     this.drawer.appendChild(this.pill);
 
@@ -286,6 +306,20 @@ export class SubtitleBar {
     this.mode = mode;
     this.modeBtn.textContent = mode === 'dual' ? 'EN+RU' : mode === 'en' ? 'EN' : 'RU';
     this.renderCurrent();
+  }
+
+  setBlurTranslation(blur: boolean): void {
+    this.blurRu = blur;
+    this.blurBtn.classList.toggle('active', blur);
+    this.bar.classList.toggle('esl-blur-ru', blur);
+  }
+
+  setTrigger(trigger: 'click' | 'hover' | 'double-click'): void {
+    this.triggerMode = trigger;
+  }
+
+  getOffset(): { x: number; y: number } {
+    return { ...this.offset };
   }
 
   setScale(scale: number): void {
@@ -645,10 +679,14 @@ export class SubtitleBar {
         }
       });
 
-      highlighter.attachToContainer(this.contentEl, (word, el, event) => {
-        if (this.justSelectedPhrase) return;
-        this.onWordClick(word, cueForClick, el, event);
-      });
+      highlighter.attachToContainer(
+        this.contentEl,
+        (word, el, event) => {
+          if (this.justSelectedPhrase) return;
+          this.onWordClick(word, cueForClick, el, event);
+        },
+        this.triggerMode
+      );
     }
   }
 

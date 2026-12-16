@@ -574,6 +574,18 @@
   color: #cbd5e1 !important;
   line-height: 1.35 !important;
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif !important;
+  transition: filter 0.18s ease, opacity 0.18s ease;
+}
+
+#esl-subtitle-bar.esl-blur-ru .esl-subtitle-line--ru {
+  filter: blur(5px) !important;
+  opacity: 0.72 !important;
+  cursor: pointer;
+}
+
+#esl-subtitle-bar.esl-blur-ru:hover .esl-subtitle-line--ru {
+  filter: blur(0) !important;
+  opacity: 1 !important;
 }
 
 .esl-subtitle-bar ::selection {

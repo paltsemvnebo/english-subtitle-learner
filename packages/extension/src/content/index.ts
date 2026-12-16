@@ -174,6 +174,13 @@ function setupSubtitleBar(): void {
       }).catch(() => {});
       updateCurrentCueDisplay();
     },
+    onBlurChange: (blur) => {
+      currentSettings.ui.blurTranslation = blur;
+      sendRuntimeMessage({
+        type: 'SETTINGS_CHANGED',
+        payload: { ui: { ...currentSettings.ui, blurTranslation: blur } },
+      }).catch(() => {});
+    },
     onScaleChange: (scale) => {
       currentSettings.ui.subtitleScale = scale;
       sendRuntimeMessage({
@@ -210,6 +217,8 @@ function setupSubtitleBar(): void {
     subtitleBar.setControlsOffset(currentSettings.ui.controlsOffset);
   }
   subtitleBar.setEnabled(currentSettings.ui.showSubtitleOverlay !== false);
+  subtitleBar.setBlurTranslation(!!currentSettings.ui.blurTranslation);
+  subtitleBar.setTrigger(currentSettings.ui.trigger || 'click');
   subtitleBar.setPluginEnabled(currentSettings.enabled !== false);
 
   // Load saved words to highlight in subtitles
@@ -518,6 +527,13 @@ async function handleMessage(message: ExtensionMessage, _sender: chrome.runtime.
       }
       if (message.payload?.ui?.controlsOffset) {
         subtitleBar?.setControlsOffset(message.payload.ui.controlsOffset);
+      }
+      if (typeof message.payload?.ui?.blurTranslation === 'boolean') {
+        subtitleBar?.setBlurTranslation(message.payload.ui.blurTranslation);
+      }
+      if (message.payload?.ui?.trigger) {
+        subtitleBar?.setTrigger(message.payload.ui.trigger);
+        updateCurrentCueDisplay();
       }
       if (message.payload?.targetLanguage || message.payload?.translationProvider) {
         cueTranslationCache.clear();
@@ -1080,18 +1096,70 @@ function setupKeyboardNavigation(): void {
   window.addEventListener(
     'keydown',
     (e: KeyboardEvent) => {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      if (!activeVideo || !activeVideo.paused || currentCues.length === 0) return;
+      if (currentSettings.enabled === false) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       const target = e.target as HTMLElement | null;
       if (
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable)
       ) {
         return;
       }
+
+      // D — toggle dual subtitles overlay on/off
+      if (e.code === 'KeyD' && activeVideo && subtitleBar) {
+        const next = !subtitleBar.isEnabled();
+        subtitleBar.setEnabled(next);
+        updateNativeCaptionsVisibility();
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
+      // R — replay current (or just-spoken) subtitle cue from its start
+      if (e.code === 'KeyR' && activeVideo && currentCues.length > 0) {
+        const t = activeVideo.currentTime;
+        let cue = currentCues.find((c) => t >= c.startTime - 0.15 && t <= c.endTime + 0.15) || null;
+        if (!cue) {
+          for (let i = currentCues.length - 1; i >= 0; i--) {
+            if (currentCues[i].startTime <= t) {
+              cue = currentCues[i];
+              break;
+            }
+          }
+        }
+        if (cue) {
+          activeVideo.currentTime = Math.max(0, cue.startTime + 0.02);
+          updateCurrentCueDisplay();
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        return;
+      }
+
+      // Shift + Up/Down — nudge subtitle bar vertically
+      if (e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && activeVideo && subtitleBar) {
+        const cur = subtitleBar.getOffset();
+        const delta = e.key === 'ArrowUp' ? -14 : 14;
+        const next = { x: cur.x, y: cur.y + delta };
+        subtitleBar.setOffset(next);
+        currentSettings.ui.subtitleOffset = subtitleBar.getOffset();
+        sendRuntimeMessage({
+          type: 'SETTINGS_CHANGED',
+          payload: { ui: { ...currentSettings.ui, subtitleOffset: currentSettings.ui.subtitleOffset } },
+        }).catch(() => {});
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
+      // Left / Right when paused — jump to previous / next subtitle cue + frame
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (!activeVideo || !activeVideo.paused || currentCues.length === 0) return;
 
       const direction = e.key === 'ArrowLeft' ? -1 : 1;
       if (navigateCue(direction)) {

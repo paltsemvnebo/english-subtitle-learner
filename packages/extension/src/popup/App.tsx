@@ -993,7 +993,11 @@ function SettingsTab({
           <span className="live-preview-badge">Live превью · {Math.round(previewScale * 100)}%</span>
           <div className="live-preview-bar" style={{ transform: `scale(${Math.min(1.25, Math.max(0.75, previewScale))})` }}>
             {previewMode !== 'ru' && <div className="live-preview-en">It&apos;s gonna be legendary!</div>}
-            {previewMode !== 'en' && <div className="live-preview-ru">Это будет легендарно!</div>}
+            {previewMode !== 'en' && (
+              <div className={`live-preview-ru ${settings.ui.blurTranslation ? 'blurred' : ''}`}>
+                Это будет легендарно!
+              </div>
+            )}
           </div>
         </div>
 
@@ -1055,6 +1059,33 @@ function SettingsTab({
         <div className="settings-group">
           <div className="settings-row">
             <div className="settings-info">
+              <span className="settings-name">Спойлер-режим перевода</span>
+              <span className="settings-desc">Размывать русскую строку, пока не наведёшь курсор</span>
+            </div>
+            <input
+              type="checkbox"
+              className="toggle"
+              checked={settings.ui.blurTranslation ?? false}
+              onChange={(e) => onNestedSettingChange('ui', 'blurTranslation', e.target.checked)}
+            />
+          </div>
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">Перевод слова</span>
+              <span className="settings-desc">Открывать карточку по клику или наведению</span>
+            </div>
+            <GlassSelect
+              compact
+              value={settings.ui.trigger || 'click'}
+              options={[
+                { value: 'click', label: 'По клику' },
+                { value: 'hover', label: 'По наведению' },
+              ]}
+              onChange={(val) => onNestedSettingChange('ui', 'trigger', val)}
+            />
+          </div>
+          <div className="settings-row">
+            <div className="settings-info">
               <span className="settings-name">Пауза при наведении</span>
               <span className="settings-desc">Останавливать кадр, когда курсор на субтитрах</span>
             </div>
@@ -1088,6 +1119,12 @@ function SettingsTab({
               checked={settings.ui.hideNativeSubtitles ?? true}
               onChange={(e) => onNestedSettingChange('ui', 'hideNativeSubtitles', e.target.checked)}
             />
+          </div>
+          <div className="settings-row">
+            <div className="settings-info">
+              <span className="settings-name">Горячие клавиши в плеере</span>
+              <span className="settings-desc">R — повтор фразы · D — вкл/выкл · ←/→ — на паузе · Shift+↑↓ — позиция</span>
+            </div>
           </div>
         </div>
       </div>

@@ -1011,6 +1011,15 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: filter 0.16s ease;
+}
+
+.live-preview-ru.blurred {
+  filter: blur(4px);
+}
+
+.live-preview-bar:hover .live-preview-ru.blurred {
+  filter: blur(0);
 }
 
 .range-slider {

@@ -30,6 +30,7 @@ const DEFAULT_SETTINGS: ExtensionSettings = {
     subtitleScale: 1,
     subtitleOffset: { x: 0, y: 0 },
     hideNativeSubtitles: true,
+    blurTranslation: false,
   },
   sites: {},
   sync: {

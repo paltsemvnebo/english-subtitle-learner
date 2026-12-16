@@ -157,6 +157,8 @@ export interface ExtensionSettings {
     controlsOffset?: { x: number; y: number };
     /** Hide native player captions when custom ESL overlay is active */
     hideNativeSubtitles?: boolean;
+    /** Blur Russian subtitle line until hovered (spoiler training mode) */
+    blurTranslation?: boolean;
     /** OpenRouter model ID for slang/context AI breakdown */
     openrouterModel?: string;
     /** Hide first-run onboarding checklist */

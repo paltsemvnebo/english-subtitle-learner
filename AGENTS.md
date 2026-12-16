@@ -132,7 +132,7 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
 ### Completed (v1.0.x Ready for Beta & Reels)
 - **Chrome Extension (`english-subtitle-learner-v1.0.0.zip`):**
   - Full **Shadow DOM CSS isolation** (`<esl-subtitle-host>`, `<esl-controls-host>`, `<esl-overlay-host>`) + `ResizeObserver` responsive scaling across mini-players and fullscreen (tested on YouTube, LordSerials, LordFilm, Rezka mirror `rezka-ua.tv`).
-  - Dual subtitles (`EN+RU` / `EN` / `RU`), hover-pause, click-pause, phrase drag-selection, paused `←`/`→` frame+cue navigation, draggable collapsible `E` corner menu (`controlsOffset`), scale & move mode, clean media title extraction, Ukrainian/Cyrillic track disambiguation.
+  - Dual subtitles (`EN+RU` / `EN` / `RU`), hover-pause, click or hover word translation (`ui.trigger`), spoiler blur mode (`blurTranslation` / `👁`), phrase drag-selection, hotkeys (`←`/`→` paused cue nav, `R` replay cue, `D` toggle subtitles, `Shift+↑↓` vertical offset), YouTube auto-caption activation via `movie_player`, lookahead batch pre-translation (`TRANSLATE_BATCH`), draggable collapsible `E` corner menu (`controlsOffset`), global `enabled` power switch (hides floating `E` & shows `OFF` badge), clean media title extraction, Ukrainian/Cyrillic track disambiguation.
   - **iOS Glass Popup redesign:** `<GlassSelect>`, live tab dashboard, first-run onboarding checklist + YouTube demo button, live subtitle preview, **1-click Telegram deep-link (`?startapp=CODE`) + offline SVG QR code**.
   - **OpenRouter BYOK Smart Translation (`✨ Сленг`):** user-provided free API key for contextual slang/idiom explanations in both video tooltip and Popup translator (while keeping Google Translate free & instant by default).
 - **Telegram Mini App (`@lyazgin_esl_bot` on GitHub Pages):**
@@ -153,4 +153,5 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
 5. **v1.1+ Backlog (After CWS Launch & Reels Traffic):**
    - Viral quote-card image export/sharing for Stories/Telegram.
    - Paid/Pro features: Anki `.tsv` / JSON export, curated series phrase packs via Telegram Stars / `@Tribute`.
+   - Competitor parity ideas (InterSub): double-click/selection word translation on regular websites, "subtitles only on pause" listening mode, separate EN/RU font scales, Coursera/Udemy QA, mobile QR remote control.
    - Monetization hooks inside `@lyazgin_esl_bot` (affiliate recommendations, sponsor slot on session-complete screen).
