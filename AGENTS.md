@@ -139,15 +139,15 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
   - `iOS Glass` 4-tab UI, `startapp` / `tgWebAppStartParam` auto-connect, customizable study rules (3 pace presets, daily goal `10/15/25/40/custom/unlimited`, mastery threshold `3-7`, reverse cards), decomposed Daily Goal with round-robin drill refill + same-day SRS guard, 4 exercise modes (`Микс`, `Карточки`, `Тест`, `Цитата`), session error re-queue, 5 hearts with heal mode, XP/Levels/Combo/6 Badges, `+50 XP` daily bonus, Free Practice, 7-day activity chart, series/status filters, and daily reminder settings.
 - **Cloudflare Worker + D1 (`esl-sync-worker.paltsemvnebo.workers.dev`):** deployed with `sync_buckets` + `reminders` tables, `BOT_TOKEN` secret, hourly cron reminders, and `@BotFather` Main Mini App active (`t.me/lyazgin_esl_bot?startapp=...`).
 
-### Immediate Next Steps (Pending User Action / Next Sprint)
-1. **Critical RF Infrastructure & Legal Blockers (Claude Audit `30/100`):**
-   - Test Cloudflare Worker (`16KB` throttling) & Telegram availability from RF without VPN; prepare standalone Web Trainer + RF DB migration plan (152-ФЗ).
-   - Compliance audit: remove VPN CPA ideas, place СБП/Mir strictly on website (Stars only inside Telegram Mini App), use `erid` on VK/Дзен/Rutube/MAX, keep CWS listing free of pirate mirror mentions.
-2. **Chrome Web Store & Edge Add-ons Submission (Blocked on user's $5 Google Developer payment profile / India->new profile switch):**
-   - Upload `packages/extension/english-subtitle-learner-v1.0.0.zip` to Chrome Web Store + Microsoft Edge Add-ons.
-   - Set Privacy Policy URL: `https://paltsemvnebo.github.io/english-subtitle-learner/privacy.html`
-   - Prepare 1280×800 promotional screenshots (YouTube/movie dual subtitles + `✨ Сленг` tooltip + iOS Glass Popup + Web/Telegram Trainer).
-3. **Partner Alignment, B2B Pivot Check & 30-Day Validation:**
-   - Partner trial/KPI alignment with Olya (30d trial -> 24m vesting / 6m cliff), test B2B Tutor Cabinet (`~990 ₽/mo`, 3 prepays before coding), run 30-day validation & Kill Criteria (`>= 150` installs, `>= 5` prepays, `D7 >= 12–25%`).
-4. **Quick Wins & v1.1+ Backlog:**
-   - RevShare Ambassador System (`erid`, web landing + QR), Кинопоиск (`hd.kinopoisk.ru`) + VK Video / Rutube, Shadowing mode (`S`), Pro AI Tutor (`DeepSeek / GPT-mini` + СБП on site / Telegram Stars, Free trainer cap ~10 words/day), A1–A2 frequency filter, Anki `.tsv` export, Coursera/Udemy, local MP4/MKV player, drag-and-drop `.srt/.vtt`, lemmatization + IPA + FSRS, Whisper ASR, mobile QR remote control.
+### Stage-Gated Roadmap (See `📋 Задачи.md` for 1-to-1 TaskNotes Links)
+1. **Stage 1 — Pre-Release Blockers (P0):**
+   - Verify Cloudflare Worker (`16KB` throttling) & Telegram from RF without VPN; expose Web Trainer independently of Telegram; plan RF DB migration (152-ФЗ).
+   - Compliance cleanup: remove VPN CPA ideas, keep СБП/Mir strictly on website (Stars only inside Telegram), apply `erid` on VK/Дзен/Rutube/MAX, keep CWS listing free of pirate mirror mentions.
+   - Add Free trainer cap (`10` new words/day; screen translation unlimited) + Early Access pre-order screen (`1 490 ₽/yr` refundable) before launch.
+2. **Stage 2 — Partner Alignment & Store Launch (P1):**
+   - Conduct Olya's WOW-demo & sign trial/KPI terms (30d trial -> 24m vesting / 6m cliff).
+   - Submit `packages/extension/english-subtitle-learner-v1.0.0.zip` to Chrome Web Store (`$5` dev profile + 1280×800 screenshots + `privacy.html`) & Microsoft Edge Add-ons; add Кинопоиск (`hd.kinopoisk.ru`) + VK Video / Rutube detectors as convenience wedges.
+3. **Stage 3 — 30-Day Validation Sprint & Kill Gate (P1):**
+   - Run 4-week validation (10 interviews, 30 tutor DMs, 10 VK Clips / Shorts, Habr/VC/Pikabu/DTF), test B2B Tutor Cabinet (`~990 ₽/mo` — 3 prepays before coding), and enforce Kill Criteria on Day 30 (`>= 150` installs, `>= 5` prepays, `D7 >= 12–25%`, `>= 3` partners).
+4. **Stage 4 — Frozen Backlog (Build ONLY after passing Kill Gate):**
+   - Pro AI Tutor (`DeepSeek / GPT-mini` + СБП on site / Stars), RevShare Ambassador Dashboard (`40%` 12m or `30% LTV`), Anki `.tsv` export, Shadowing (`S`), A1–A2 filter, web-page translation, subtitles-only-on-pause, `.srt/.vtt` drag-and-drop, Coursera/Udemy, local MP4/MKV player, lemmatization + IPA + FSRS, Whisper ASR, mobile QR remote.
