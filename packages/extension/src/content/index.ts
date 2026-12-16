@@ -34,6 +34,7 @@ let suppressOutsideClickUntil = 0;
 
 function getDefaultSettings(): ExtensionSettings {
   return {
+    enabled: true,
     targetLanguage: 'ru',
     sourceLanguage: 'en',
     translationProvider: 'google',
@@ -99,7 +100,10 @@ async function init(): Promise<void> {
     {
       source: 'ESL_ISOLATED',
       type: 'SCAN_PLAYER_GLOBALS',
-      payload: { allowAutoActivate: currentSettings.ui.showSubtitleOverlay !== false },
+      payload: {
+        allowAutoActivate:
+          currentSettings.enabled !== false && currentSettings.ui.showSubtitleOverlay !== false,
+      },
     },
     '*'
   );
@@ -130,6 +134,7 @@ async function loadSettings(): Promise<void> {
 
 function updateNativeCaptionsVisibility(): void {
   const shouldHide =
+    currentSettings.enabled !== false &&
     currentSettings.ui.hideNativeSubtitles !== false &&
     currentSettings.ui.showSubtitleOverlay !== false &&
     (subtitleBar?.isEnabled() ?? true) &&
@@ -205,6 +210,7 @@ function setupSubtitleBar(): void {
     subtitleBar.setControlsOffset(currentSettings.ui.controlsOffset);
   }
   subtitleBar.setEnabled(currentSettings.ui.showSubtitleOverlay !== false);
+  subtitleBar.setPluginEnabled(currentSettings.enabled !== false);
 
   // Load saved words to highlight in subtitles
   sendRuntimeMessage<{ words: SavedWord[] }>({
@@ -475,6 +481,24 @@ async function handleMessage(message: ExtensionMessage, _sender: chrome.runtime.
         ui: { ...currentSettings.ui, ...(message.payload?.ui || {}) },
       };
       getOverlay(currentSettings).updateSettings(currentSettings);
+      if (typeof message.payload?.enabled === 'boolean') {
+        subtitleBar?.setPluginEnabled(message.payload.enabled);
+        updateNativeCaptionsVisibility();
+        if (!message.payload.enabled) {
+          closeOverlay();
+        } else {
+          window.postMessage(
+            {
+              source: 'ESL_ISOLATED',
+              type: 'SCAN_PLAYER_GLOBALS',
+              payload: { allowAutoActivate: currentSettings.ui.showSubtitleOverlay !== false },
+            },
+            '*'
+          );
+          detectAndSetupSubtitles();
+          updateCurrentCueDisplay();
+        }
+      }
       if (typeof message.payload?.ui?.showSubtitleOverlay === 'boolean') {
         subtitleBar?.setEnabled(message.payload.ui.showSubtitleOverlay);
       }
@@ -737,6 +761,7 @@ function requestSentenceTranslation(cleanText: string, onDone: (translated: stri
 
 function updateCurrentCueDisplay(): void {
   if (!activeVideo || !subtitleBar) return;
+  if (currentSettings.enabled === false) return;
   const currentTime = activeVideo.currentTime;
   const cue = currentCues.find(
     (c) => currentTime >= c.startTime && currentTime <= c.endTime
@@ -788,6 +813,7 @@ function setupDOMCaptionObserver(): void {
 
   let lastText = '';
   const syncDOMCaptions = () => {
+    if (currentSettings.enabled === false) return;
     // If timed cues are loaded/active, don't overwrite them with DOM text
     if (hasActiveTimedCue || currentCues.length > 0) return;
 
@@ -1159,7 +1185,10 @@ new MutationObserver(() => {
         {
           source: 'ESL_ISOLATED',
           type: 'SCAN_PLAYER_GLOBALS',
-          payload: { allowAutoActivate: currentSettings.ui.showSubtitleOverlay !== false },
+          payload: {
+            allowAutoActivate:
+              currentSettings.enabled !== false && currentSettings.ui.showSubtitleOverlay !== false,
+          },
         },
         '*'
       );

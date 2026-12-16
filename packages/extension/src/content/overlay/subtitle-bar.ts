@@ -44,6 +44,7 @@ export class SubtitleBar {
   private moveMode = false;
   private drawerExpanded = false;
   private collapseTimer: ReturnType<typeof setTimeout> | null = null;
+  private pluginEnabled = true;
   private enabled = true;
   private hasSubtitles = false;
   private savedWords = new Set<string>();
@@ -256,7 +257,7 @@ export class SubtitleBar {
 
   private initControlsHostStyles(): void {
     const s = this.controlsHost.style;
-    s.setProperty('display', 'block', 'important');
+    s.setProperty('display', this.pluginEnabled ? 'block' : 'none', 'important');
     s.setProperty('top', '12px', 'important');
     s.setProperty('right', '12px', 'important');
     s.setProperty('width', '32px', 'important');
@@ -531,6 +532,21 @@ export class SubtitleBar {
     this.pill.textContent = this.enabled ? text : 'ESL: скрыто';
   }
 
+  setPluginEnabled(enabled: boolean): void {
+    this.pluginEnabled = enabled;
+    this.controlsHost.style.setProperty('display', enabled ? 'block' : 'none', 'important');
+    if (!enabled) {
+      this.setDrawerExpanded(false);
+      this.setBarVisible(false);
+    } else {
+      this.renderCurrent();
+    }
+  }
+
+  isPluginEnabled(): boolean {
+    return this.pluginEnabled;
+  }
+
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) {
@@ -588,7 +604,7 @@ export class SubtitleBar {
   }
 
   private renderCurrent(): void {
-    if (!this.enabled) {
+    if (!this.pluginEnabled || !this.enabled) {
       this.setBarVisible(false);
       return;
     }
@@ -710,6 +726,7 @@ export class SubtitleBar {
       if (this.controlsHost.parentElement !== fsEl) fsEl.appendChild(this.controlsHost);
       this.barHost.style.setProperty('position', 'fixed', 'important');
       this.controlsHost.style.setProperty('position', 'fixed', 'important');
+      this.controlsHost.style.setProperty('display', this.pluginEnabled ? 'block' : 'none', 'important');
       this.observeContainer(fsEl);
       this.updateResponsiveLayout();
       return;
@@ -725,6 +742,7 @@ export class SubtitleBar {
       if (this.controlsHost.parentElement !== container) container.appendChild(this.controlsHost);
       this.barHost.style.setProperty('position', 'absolute', 'important');
       this.controlsHost.style.setProperty('position', 'absolute', 'important');
+      this.controlsHost.style.setProperty('display', this.pluginEnabled ? 'block' : 'none', 'important');
       this.observeContainer(container);
       this.updateResponsiveLayout();
       return;
@@ -735,6 +753,7 @@ export class SubtitleBar {
       if (this.controlsHost.parentElement !== document.body) document.body.appendChild(this.controlsHost);
       this.barHost.style.setProperty('position', 'fixed', 'important');
       this.controlsHost.style.setProperty('position', 'fixed', 'important');
+      this.controlsHost.style.setProperty('display', this.pluginEnabled ? 'block' : 'none', 'important');
       this.observeContainer(document.body);
       this.updateResponsiveLayout();
     }

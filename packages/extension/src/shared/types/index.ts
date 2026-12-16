@@ -115,6 +115,8 @@ export interface DictionaryDefinition {
 /** Settings */
 
 export interface ExtensionSettings {
+  /** Global master switch: disables subtitles, floating E launcher, and tooltip across sites */
+  enabled?: boolean;
   /** Target language for translation */
   targetLanguage: string; // e.g., 'ru'
   /** Source language (auto-detect if empty) */

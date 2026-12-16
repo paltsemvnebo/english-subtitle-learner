@@ -13,6 +13,7 @@ import { createSyncCode, syncWithCloudflare } from '../shared/sync/cloudflare';
 
 // Default settings
 const DEFAULT_SETTINGS: ExtensionSettings = {
+  enabled: true,
   targetLanguage: 'ru',
   sourceLanguage: 'en',
   translationProvider: 'google',
@@ -52,7 +53,19 @@ const initPromise = init();
 async function init(): Promise<void> {
   await loadSettings();
   await loadDictionary();
+  updateActionBadge();
   console.log('[ESL] Background initialized');
+}
+
+function updateActionBadge(): void {
+  try {
+    if (settingsCache.enabled === false) {
+      chrome.action.setBadgeText({ text: 'OFF' });
+      chrome.action.setBadgeBackgroundColor({ color: '#475569' });
+    } else {
+      chrome.action.setBadgeText({ text: '' });
+    }
+  } catch {}
 }
 
 // Load settings from storage
@@ -158,6 +171,7 @@ async function handleMessage(message: ExtensionMessage, sender: chrome.runtime.M
         sync: { ...settingsCache.sync, ...(message.payload?.sync || {}) },
       };
       await saveSettings();
+      updateActionBadge();
       // Notify all content scripts
       notifyContentScripts('SETTINGS_CHANGED', message.payload);
       return { success: true, settings: settingsCache };

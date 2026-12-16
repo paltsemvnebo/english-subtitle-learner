@@ -318,6 +318,7 @@ export function PopupApp() {
     }
   };
 
+  const pluginEnabled = settings ? settings.enabled !== false : true;
   const syncCode = settings?.sync?.config?.syncCode || '';
   const telegramUrl = buildTelegramDeepLink(syncCode);
 
@@ -342,21 +343,46 @@ export function PopupApp() {
       {/* Header */}
       <header className="popup-header">
         <div className="popup-brand">
-          <div className="popup-logo">E</div>
+          <div className={`popup-logo ${pluginEnabled ? '' : 'paused'}`}>E</div>
           <div className="popup-brand-text">
             <span className="popup-brand-title">English Subtitle</span>
-            <span className="popup-brand-sub">Смотри и запоминай</span>
+            <span className="popup-brand-sub">
+              {pluginEnabled ? `Активен · ${totalWords} слов` : 'На паузе · нажми для старта'}
+            </span>
           </div>
         </div>
-        <div className="popup-status-pill" title={syncCode ? `Код синка: ${syncCode}` : 'Локальный словарь'}>
-          <span className={`status-dot ${syncCode ? '' : 'inactive'}`} />
-          <span>{totalWords} слов</span>
-        </div>
+        <label
+          className={`master-switch ${pluginEnabled ? 'on' : ''}`}
+          title={pluginEnabled ? 'Выключить плагин и скрыть кружок E на видео' : 'Включить плагин'}
+        >
+          <span className={`master-switch__label ${pluginEnabled ? 'on' : ''}`}>
+            {pluginEnabled ? 'ВКЛ' : 'ВЫКЛ'}
+          </span>
+          <input
+            type="checkbox"
+            className="toggle"
+            checked={pluginEnabled}
+            onChange={(e) => handleSettingChange('enabled', e.target.checked)}
+          />
+        </label>
       </header>
 
       {/* Live Site Dashboard */}
       <section className="site-dashboard">
-        {tabStatus && (tabStatus.tracks.length > 0 || tabStatus.hasVideo) ? (
+        {!pluginEnabled ? (
+          <div className="site-dashboard__row">
+            <span className="site-dashboard__hint">
+              Плагин выключен — субтитры и значок E на видео скрыты
+            </span>
+            <button
+              type="button"
+              className="mini-link-btn"
+              onClick={() => handleSettingChange('enabled', true)}
+            >
+              Включить
+            </button>
+          </div>
+        ) : tabStatus && (tabStatus.tracks.length > 0 || tabStatus.hasVideo) ? (
           <>
             <div className="site-dashboard__row">
               {tabStatus.tracks.length > 0 ? (
