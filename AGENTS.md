@@ -22,7 +22,7 @@
 | **Privacy Policy** | `https://paltsemvnebo.github.io/english-subtitle-learner/privacy.html` | Hosted from `packages/miniapp/public/privacy.html` |
 | **Sync Worker (D1)** | `https://esl-sync-worker.paltsemvnebo.workers.dev` | Cloudflare Worker + D1 (`esl-sync-db`, id `1add9ac0-a7e8-4a8c-9c57-28aae4a8b581`) |
 | **CWS Release Zip** | `packages/extension/english-subtitle-learner-v1.0.0.zip` | Built from `packages/extension/dist` via `pnpm --filter extension run zip` |
-| **Obsidian Docs** | Root `📋 PRD и Архитектура.md`, `📋 Задачи.md`, `💰 Монетизация и Анализ рынка.md` + `📊 Маркетинг и Конкуренты/` (`🏆 Конкурентный анализ InterSub...md`, `🌍 Конкурентный ландшафт РФ и СНГ (2026).md`, `⚖️ DeepResearch от ChatGPT — Анализ перспектив и Go-No-Go.md`, `📉 DeepResearch от Claude — Жёсткий аудит (30 из 100).md`, `📣 Плейбук запуска — ASO, PR и Отстройка.md`, `🎬 Сценарий WOW-демо для сопартнёра.md`) | Tasks also synced to `../../TaskNotes/Tasks/` (`#task`, `[[🇬🇧 English Subtitle Extension]]`) |
+| **Obsidian Docs** | Root `📋 PRD и Архитектура.md`, `📋 Задачи.md`, `💰 Монетизация и Анализ рынка.md`, `📅 Итоги дня — 16.12.2026.md` + `📊 Маркетинг и Конкуренты/` (`🏆 Конкурентный анализ InterSub...md`, `🌍 Конкурентный ландшафт РФ и СНГ (2026).md`, `⚖️ DeepResearch от ChatGPT — Анализ перспектив и Go-No-Go.md`, `📉 DeepResearch от Claude — Жёсткий аудит (30 из 100).md`, `📣 Плейбук запуска — ASO, PR и Отстройка.md`, `🎬 Сценарий WOW-демо для сопартнёра.md`) | Tasks also synced to `../../TaskNotes/Tasks/` (`#task`, `[[🇬🇧 English Subtitle Extension]]`) |
 
 ---
 
@@ -124,6 +124,16 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
    - **No TTS speaker buttons:** removed intentionally because free TTS endpoints either required Referer workarounds or spelled short words letter-by-letter.
 5. **Sync Quota Protection:**
    - `background/index.ts` sets `dictionaryDirty = true` on `saveWord`/`deleteWord` and syncs to Cloudflare D1 at most once every **5 minutes** (or immediately on explicit `SYNC_NOW`).
+6. **Unified Hover Zone & Async Lookup Guard (`overlay.ts` + `content/index.ts`):**
+   - In `ui.trigger === 'hover'`, `SubtitleBar` and `TranslationOverlay` share a unified hover state (`isHoveringBar || isHoveringOverlay` with ~140–200ms bridge delays). Leaving both automatically hides hover-opened tooltips and resumes `activeVideo.play()` (only if paused by hover/overlay, never overriding manual user pauses).
+   - Guard all async `TRANSLATE_WORD` / `EXPLAIN_WITH_AI` renders with `activeLookupSeq` so closed tooltips never pop back up late.
+7. **Universal Dynamic `<video>` Attachment & No-Subtitles UX (`detectors/base.ts` + `subtitle-bar.ts`):**
+   - `BaseSiteAdapter.findVideoElement()` must fall back to the largest visible `<video>` across `document` and open `shadowRoot`s when site selectors fail (e.g., Seasonvar), and `content/index.ts` must listen to `play`/`loadedmetadata` capture events so dynamically injected players attach `E`.
+   - Never show cryptic `"включите CC"` — keep the amber status dot + plain Russian hint to enable subtitles or pick `"Оригинал / с субтитрами"`.
+8. **Stage-Gated Backlog & RF Compliance Invariants:**
+   - Maintain strict 1-to-1 parity between `📋 Задачи.md` and `../../TaskNotes/Tasks/` (`#task`, `[[🇬🇧 English Subtitle Extension]]`, `high` = Stages 1–3, `low` = frozen Stage 4).
+   - **Never build Stage 4 features** before Stage 1 blockers and the 30-day Kill Gate pass.
+   - **Compliance:** No VPN CPA/affiliate links; СБП/Mir only on external website (Stars only inside Telegram); `erid` on VK/Дзен/Rutube/MAX ads; zero pirate-mirror mentions in Chrome Web Store listings or payment flows.
 
 ---
 
