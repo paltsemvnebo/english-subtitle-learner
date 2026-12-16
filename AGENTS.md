@@ -147,4 +147,4 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
 2. **Launch & PR Attack (see `📊 Маркетинг и Конкуренты/`):**
    - Reels/Shorts + English tutor collab (`~10k` IG), Product Radar, Habr, VC.ru, Pikabu, DTF.
 3. **Quick Wins & v1.1+ Backlog:**
-   - Кинопоиск (`hd.kinopoisk.ru`) + VK Video / Rutube, Shadowing mode (`S`), Pro AI Tutor (`DeepSeek / GPT-mini` + СБП / Мир / Telegram Stars `~299 ₽/мес`), A1–A2 frequency filter, Anki `.tsv` export, Coursera/Udemy, local MP4/MKV player, drag-and-drop `.srt/.vtt`, lemmatization + IPA + FSRS, Whisper ASR, mobile QR remote control.
+   - Instagram Blogger & Tutor RevShare Ambassador System (`t.me/lyazgin_esl_bot?startapp=ref_*` attribution in Cloudflare D1 + partner cabinet in Mini App), Кинопоиск (`hd.kinopoisk.ru`) + VK Video / Rutube, Shadowing mode (`S`), Pro AI Tutor (`DeepSeek / GPT-mini` + СБП / Мир / Telegram Stars `~299 ₽/мес`), A1–A2 frequency filter, Anki `.tsv` export, Coursera/Udemy, local MP4/MKV player, drag-and-drop `.srt/.vtt`, lemmatization + IPA + FSRS, Whisper ASR, mobile QR remote control.
