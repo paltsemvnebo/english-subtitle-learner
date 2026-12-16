@@ -30,6 +30,8 @@ export class TranslationOverlay {
   private arrow: HTMLDivElement;
   private currentWord: string = '';
   private onAction?: OverlayCallback;
+  private onHoverChange?: (hovering: boolean) => void;
+  private isHovering = false;
   private hideTimeout: ReturnType<typeof setTimeout> | null = null;
   private settings: ExtensionSettings;
 
@@ -59,6 +61,27 @@ export class TranslationOverlay {
     div.setAttribute('data-position', 'bottom');
     div.style.left = '0';
     div.style.top = '0';
+
+    const setHovering = (hovering: boolean) => {
+      if (hovering === this.isHovering) return;
+      this.isHovering = hovering;
+      this.onHoverChange?.(hovering);
+    };
+
+    div.addEventListener('mouseenter', () => {
+      if (div.classList.contains('visible')) {
+        setHovering(true);
+      }
+    });
+    div.addEventListener('mousemove', () => {
+      if (!this.isHovering && div.classList.contains('visible')) {
+        setHovering(true);
+      }
+    });
+    div.addEventListener('mouseleave', () => {
+      setHovering(false);
+    });
+
     return div;
   }
 
@@ -76,6 +99,14 @@ export class TranslationOverlay {
 
   setActionCallback(callback: OverlayCallback): void {
     this.onAction = callback;
+  }
+
+  setHoverCallback(callback: (hovering: boolean) => void): void {
+    this.onHoverChange = callback;
+  }
+
+  isHovered(): boolean {
+    return this.isHovering;
   }
 
   updateSettings(settings: ExtensionSettings): void {
@@ -96,6 +127,7 @@ export class TranslationOverlay {
   hide(): void {
     this.container.classList.remove('visible');
     this.currentWord = '';
+    this.isHovering = false;
   }
 
   private clearHideTimeout(): void {

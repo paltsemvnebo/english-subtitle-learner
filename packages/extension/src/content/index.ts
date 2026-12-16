@@ -20,6 +20,11 @@ let currentCues: SubtitleCue[] = [];
 let activeVideo: HTMLVideoElement | null = null;
 let pausedByOverlay = false;
 let pausedByHover = false;
+let isHoveringBar = false;
+let isHoveringOverlay = false;
+let overlayOpenedByHover = false;
+let hoverDismissTimer: ReturnType<typeof setTimeout> | null = null;
+let activeLookupSeq = 0;
 let subtitleUpdateInterval: ReturnType<typeof setInterval> | null = null;
 let isInitialized = false;
 
@@ -142,27 +147,77 @@ function updateNativeCaptionsVisibility(): void {
   document.documentElement.classList.toggle('esl-hide-native-captions', shouldHide);
 }
 
+function cancelHoverDismiss(): void {
+  if (hoverDismissTimer) {
+    clearTimeout(hoverDismissTimer);
+    hoverDismissTimer = null;
+  }
+}
+
+function scheduleHoverDismiss(delayMs: number): void {
+  cancelHoverDismiss();
+  hoverDismissTimer = setTimeout(() => {
+    hoverDismissTimer = null;
+    if (isHoveringBar || isHoveringOverlay) return;
+
+    const overlay = getOverlay(currentSettings);
+    if (overlay.isVisible() && overlayOpenedByHover) {
+      closeOverlay();
+      return;
+    }
+
+    if (
+      pausedByHover &&
+      !overlay.isVisible() &&
+      !pausedByOverlay &&
+      activeVideo &&
+      activeVideo.paused
+    ) {
+      pausedByHover = false;
+      activeVideo.play().catch(() => {});
+    }
+  }, delayMs);
+}
+
+function ensureOverlayWithHover(): ReturnType<typeof getOverlay> {
+  const overlay = getOverlay(currentSettings);
+  overlay.setHoverCallback((hovering) => {
+    isHoveringOverlay = hovering;
+    if (hovering) {
+      cancelHoverDismiss();
+    } else if (overlay.isVisible() && overlayOpenedByHover) {
+      scheduleHoverDismiss(140);
+    }
+  });
+  return overlay;
+}
+
 function setupSubtitleBar(): void {
+  ensureOverlayWithHover();
   subtitleBar = new SubtitleBar({
     onWordClick: (word, cue, element, event) => {
       handleWordClick(word, cue, element, event);
     },
     onPhraseSelect: (phrase, cue, rect) => {
       suppressOutsideClickUntil = Date.now() + 250;
-      handleTermLookup(phrase, cue, rect);
+      const openedByHover = currentSettings.ui.trigger === 'hover';
+      handleTermLookup(phrase, cue, rect, openedByHover);
     },
     onHoverChange: (hovering) => {
-      if (currentSettings.ui.pauseOnHover === false || !activeVideo) return;
+      isHoveringBar = hovering;
       if (hovering) {
-        if (!activeVideo.paused) {
+        cancelHoverDismiss();
+        if (currentSettings.ui.pauseOnHover !== false && activeVideo && !activeVideo.paused) {
           activeVideo.pause();
           pausedByHover = true;
         }
       } else {
-        const tooltipVisible = getOverlay(currentSettings).isVisible();
-        if (pausedByHover && !tooltipVisible && !pausedByOverlay && activeVideo.paused) {
-          pausedByHover = false;
-          activeVideo.play().catch(() => {});
+        const overlay = getOverlay(currentSettings);
+        if (overlay.isVisible() && overlayOpenedByHover) {
+          // Allow pointer to cross the gap from subtitle bar to the translation card
+          scheduleHoverDismiss(200);
+        } else if (!overlay.isVisible()) {
+          scheduleHoverDismiss(0);
         }
       }
     },
@@ -643,7 +698,11 @@ function setupVideoTracking(video: HTMLVideoElement): void {
   video.addEventListener('timeupdate', updateCurrentCueDisplay);
   video.addEventListener('seeked', updateCurrentCueDisplay);
   video.addEventListener('pause', () => subtitleBar?.setPaused(true));
-  video.addEventListener('play', () => subtitleBar?.setPaused(false));
+  video.addEventListener('play', () => {
+    subtitleBar?.setPaused(false);
+    pausedByOverlay = false;
+    pausedByHover = false;
+  });
 
   // Automatically pick up dynamically added HTML5 TextTracks (<track> / addTextTrack)
   const captureTextTrack = (tt: TextTrack) => {
@@ -924,16 +983,22 @@ async function handleWordClick(
   word: string,
   cue: SubtitleCue,
   element: Element,
-  _event: MouseEvent
+  event: MouseEvent
 ): Promise<void> {
-  await handleTermLookup(word, cue, element.getBoundingClientRect());
+  const openedByHover = currentSettings.ui.trigger === 'hover' || event.type === 'mouseenter';
+  await handleTermLookup(word, cue, element.getBoundingClientRect(), openedByHover);
 }
 
 async function handleTermLookup(
   word: string,
   cue: SubtitleCue,
-  rect: DOMRect
+  rect: DOMRect,
+  openedByHover: boolean = false
 ): Promise<void> {
+  const lookupSeq = ++activeLookupSeq;
+  overlayOpenedByHover = openedByHover;
+  cancelHoverDismiss();
+
   if (currentSettings.ui.autoPause !== false && activeVideo && !activeVideo.paused) {
     activeVideo.pause();
     pausedByOverlay = true;
@@ -945,7 +1010,7 @@ async function handleTermLookup(
     preferredPosition: 'top' as const,
   };
 
-  const overlay = getOverlay(currentSettings);
+  const overlay = ensureOverlayWithHover();
   overlay.showLoading(position);
 
   try {
@@ -953,12 +1018,14 @@ async function handleTermLookup(
       type: 'TRANSLATE_WORD',
       payload: { word, context: cue.text },
     });
+    if (lookupSeq !== activeLookupSeq) return;
 
     let isSaved = false;
     let aiState: { explanation?: string; loading?: boolean; error?: string } = {};
     const cleanSentence = cue.text.replace(/<[^>]+>/g, '');
 
     const renderTooltip = () => {
+      if (lookupSeq !== activeLookupSeq) return;
       overlay.show(
         {
           word,
@@ -1033,6 +1100,7 @@ async function handleTermLookup(
 
     renderTooltip();
   } catch (error) {
+    if (lookupSeq !== activeLookupSeq) return;
     console.error('[ESL] Translation failed:', error);
     overlay.show(
       {
@@ -1081,6 +1149,10 @@ function getCleanMediaTitle(): string {
 }
 
 function closeOverlay(): void {
+  ++activeLookupSeq;
+  cancelHoverDismiss();
+  overlayOpenedByHover = false;
+  isHoveringOverlay = false;
   getOverlay(currentSettings).hide();
   if ((pausedByOverlay || pausedByHover) && activeVideo && activeVideo.paused) {
     pausedByOverlay = false;
@@ -1107,6 +1179,14 @@ function setupKeyboardNavigation(): void {
           target.tagName === 'SELECT' ||
           target.isContentEditable)
       ) {
+        return;
+      }
+
+      // Escape — dismiss open translation card
+      if (e.code === 'Escape' && getOverlay(currentSettings).isVisible()) {
+        closeOverlay();
+        e.preventDefault();
+        e.stopPropagation();
         return;
       }
 
