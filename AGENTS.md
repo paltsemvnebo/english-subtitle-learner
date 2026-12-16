@@ -22,7 +22,7 @@
 | **Privacy Policy** | `https://paltsemvnebo.github.io/english-subtitle-learner/privacy.html` | Hosted from `packages/miniapp/public/privacy.html` |
 | **Sync Worker (D1)** | `https://esl-sync-worker.paltsemvnebo.workers.dev` | Cloudflare Worker + D1 (`esl-sync-db`, id `1add9ac0-a7e8-4a8c-9c57-28aae4a8b581`) |
 | **CWS Release Zip** | `packages/extension/english-subtitle-learner-v1.0.0.zip` | Built from `packages/extension/dist` via `pnpm --filter extension run zip` |
-| **Obsidian Docs** | Root `📋 PRD и Архитектура.md`, `📋 Задачи.md`, `💰 Монетизация и Анализ рынка.md` + `📊 Маркетинг и Конкуренты/` (`🏆 Конкурентный анализ InterSub...md`, `🌍 Конкурентный ландшафт РФ и СНГ (2026).md`, `⚖️ DeepResearch от ChatGPT — Анализ перспектив и Go-No-Go.md`, `📣 Плейбук запуска — ASO, PR и Отстройка.md`, `🎬 Сценарий WOW-демо для сопартнёра.md`) | Tasks also synced to `../../TaskNotes/Tasks/` (`#task`, `[[🇬🇧 English Subtitle Extension]]`) |
+| **Obsidian Docs** | Root `📋 PRD и Архитектура.md`, `📋 Задачи.md`, `💰 Монетизация и Анализ рынка.md` + `📊 Маркетинг и Конкуренты/` (`🏆 Конкурентный анализ InterSub...md`, `🌍 Конкурентный ландшафт РФ и СНГ (2026).md`, `⚖️ DeepResearch от ChatGPT — Анализ перспектив и Go-No-Go.md`, `📉 DeepResearch от Claude — Жёсткий аудит (30 из 100).md`, `📣 Плейбук запуска — ASO, PR и Отстройка.md`, `🎬 Сценарий WOW-демо для сопартнёра.md`) | Tasks also synced to `../../TaskNotes/Tasks/` (`#task`, `[[🇬🇧 English Subtitle Extension]]`) |
 
 ---
 
@@ -140,11 +140,14 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
 - **Cloudflare Worker + D1 (`esl-sync-worker.paltsemvnebo.workers.dev`):** deployed with `sync_buckets` + `reminders` tables, `BOT_TOKEN` secret, hourly cron reminders, and `@BotFather` Main Mini App active (`t.me/lyazgin_esl_bot?startapp=...`).
 
 ### Immediate Next Steps (Pending User Action / Next Sprint)
-1. **Chrome Web Store & Edge Add-ons Submission (Blocked on user's $5 Google Developer payment profile / India->new profile switch):**
+1. **Critical RF Infrastructure & Legal Blockers (Claude Audit `30/100`):**
+   - Test Cloudflare Worker (`16KB` throttling) & Telegram availability from RF without VPN; prepare standalone Web Trainer + RF DB migration plan (152-ФЗ).
+   - Compliance audit: remove VPN CPA ideas, place СБП/Mir strictly on website (Stars only inside Telegram Mini App), use `erid` on VK/Дзен/Rutube/MAX, keep CWS listing free of pirate mirror mentions.
+2. **Chrome Web Store & Edge Add-ons Submission (Blocked on user's $5 Google Developer payment profile / India->new profile switch):**
    - Upload `packages/extension/english-subtitle-learner-v1.0.0.zip` to Chrome Web Store + Microsoft Edge Add-ons.
    - Set Privacy Policy URL: `https://paltsemvnebo.github.io/english-subtitle-learner/privacy.html`
-   - Prepare 1280×800 promotional screenshots (YouTube/movie dual subtitles + `✨ Сленг` tooltip + iOS Glass Popup + Telegram Mini App).
-2. **Launch, Validation & Partner Alignment (see `📊 Маркетинг и Конкуренты/`):**
-   - Partner KPI/vesting alignment (Olya `~10k` IG), 30-day validation & Kill Criteria (`Mobile→Desktop >= 10%`, `D7 >= 20%`, Pro smoke-test `>= 2%`), Reels/Shorts, Product Radar, Habr, VC.ru, Pikabu, DTF.
-3. **Quick Wins & v1.1+ Backlog:**
-   - Instagram Blogger & Tutor RevShare Ambassador System (`t.me/lyazgin_esl_bot?startapp=ref_*` attribution in Cloudflare D1 + partner cabinet in Mini App), Кинопоиск (`hd.kinopoisk.ru`) + VK Video / Rutube, Shadowing mode (`S`), Pro AI Tutor (`DeepSeek / GPT-mini` + СБП / Мир / Telegram Stars `~299 ₽/мес`), A1–A2 frequency filter, Anki `.tsv` export, Coursera/Udemy, local MP4/MKV player, drag-and-drop `.srt/.vtt`, lemmatization + IPA + FSRS, Whisper ASR, mobile QR remote control.
+   - Prepare 1280×800 promotional screenshots (YouTube/movie dual subtitles + `✨ Сленг` tooltip + iOS Glass Popup + Web/Telegram Trainer).
+3. **Partner Alignment, B2B Pivot Check & 30-Day Validation:**
+   - Partner trial/KPI alignment with Olya (30d trial -> 24m vesting / 6m cliff), test B2B Tutor Cabinet (`~990 ₽/mo`, 3 prepays before coding), run 30-day validation & Kill Criteria (`>= 150` installs, `>= 5` prepays, `D7 >= 12–25%`).
+4. **Quick Wins & v1.1+ Backlog:**
+   - RevShare Ambassador System (`erid`, web landing + QR), Кинопоиск (`hd.kinopoisk.ru`) + VK Video / Rutube, Shadowing mode (`S`), Pro AI Tutor (`DeepSeek / GPT-mini` + СБП on site / Telegram Stars, Free trainer cap ~10 words/day), A1–A2 frequency filter, Anki `.tsv` export, Coursera/Udemy, local MP4/MKV player, drag-and-drop `.srt/.vtt`, lemmatization + IPA + FSRS, Whisper ASR, mobile QR remote control.
