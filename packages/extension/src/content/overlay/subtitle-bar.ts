@@ -256,6 +256,14 @@ export class SubtitleBar {
 
     this.controls.appendChild(this.drawer);
     this.controls.appendChild(this.launcherBtn);
+
+    const hintEl = document.createElement('div');
+    hintEl.className = 'esl-no-subs-hint';
+    hintEl.textContent =
+      '💡 Субтитры не найдены. Включите их в плеере или выберите вариант «Оригинал / с субтитрами».';
+    this.controls.appendChild(hintEl);
+    this.controls.classList.add('no-subs');
+
     this.controlsShadow.appendChild(this.controls);
     this.setupControlsDragging();
 
@@ -562,6 +570,7 @@ export class SubtitleBar {
   setStatusText(text: string, active: boolean): void {
     this.hasSubtitles = active;
     this.launcherBtn.classList.toggle('active', active);
+    this.controls.classList.toggle('no-subs', !active);
     this.pill.classList.toggle('active', active);
     this.pill.textContent = this.enabled ? text : 'ESL: скрыто';
   }
@@ -587,7 +596,7 @@ export class SubtitleBar {
       this.setBarVisible(false);
       this.pill.textContent = 'ESL: скрыто';
     } else {
-      this.pill.textContent = this.hasSubtitles ? 'ESL: активны' : 'ESL: включите CC';
+      this.pill.textContent = this.hasSubtitles ? 'ESL: активны' : 'Нет субтитров';
       this.renderCurrent();
     }
   }

@@ -51,13 +51,42 @@ export abstract class BaseSiteAdapter {
     return this.config.hostname.test(window.location.hostname);
   }
 
-  /** Find video element on the page */
+  /** Find video element on the page (with fallback across document and open shadow roots) */
   findVideoElement(): HTMLVideoElement | null {
     if (this.config.videoSelector) {
-      return document.querySelector(this.config.videoSelector) as HTMLVideoElement;
+      const selected = document.querySelector(this.config.videoSelector) as HTMLVideoElement | null;
+      if (selected) return selected;
     }
-    // Default: first video element
-    return document.querySelector('video');
+
+    const videos: HTMLVideoElement[] = Array.from(document.querySelectorAll('video'));
+    const walkShadow = (root: Document | ShadowRoot | Element) => {
+      const els = root.querySelectorAll('*');
+      for (const el of els) {
+        if ((el as HTMLElement).shadowRoot) {
+          const sr = (el as HTMLElement).shadowRoot!;
+          videos.push(...Array.from(sr.querySelectorAll('video')));
+          walkShadow(sr);
+        }
+      }
+    };
+    if (videos.length === 0) {
+      walkShadow(document);
+    }
+
+    if (videos.length === 0) return null;
+    if (videos.length === 1) return videos[0];
+
+    let best = videos[0];
+    let bestArea = 0;
+    for (const v of videos) {
+      const r = v.getBoundingClientRect();
+      const area = r.width * r.height;
+      if (area > bestArea) {
+        bestArea = area;
+        best = v;
+      }
+    }
+    return best;
   }
 
   /** Find subtitle tracks from <track> elements */

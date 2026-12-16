@@ -115,6 +115,16 @@ async function init(): Promise<void> {
 
   await detectAndSetupSubtitles();
 
+  // Attach immediately whenever a dynamic <video> starts playing or loads metadata (e.g. Seasonvar)
+  const onVideoActivity = (e: Event) => {
+    if (e.target instanceof HTMLVideoElement) {
+      activeVideo = e.target;
+      ensureVideoAttached();
+    }
+  };
+  document.addEventListener('play', onVideoActivity, true);
+  document.addEventListener('loadedmetadata', onVideoActivity, true);
+
   subtitleUpdateInterval = setInterval(() => {
     detectAndSetupSubtitles();
   }, 4000);
@@ -454,14 +464,45 @@ function addOrMergeTrack(track: SubtitleTrack, mergeSegments = false): void {
   console.log('[ESL] Track added:', track.language, track.cues.length, 'cues');
 }
 
+function findBestVideoElement(): HTMLVideoElement | null {
+  const videos: HTMLVideoElement[] = Array.from(document.querySelectorAll('video'));
+  if (videos.length === 0) {
+    const walkShadow = (root: Document | ShadowRoot) => {
+      for (const el of root.querySelectorAll('*')) {
+        const sr = (el as HTMLElement).shadowRoot;
+        if (sr) {
+          videos.push(...Array.from(sr.querySelectorAll('video')));
+          walkShadow(sr);
+        }
+      }
+    };
+    walkShadow(document);
+  }
+  if (videos.length === 0) return null;
+  if (videos.length === 1) return videos[0];
+
+  let best = videos[0];
+  let bestArea = 0;
+  for (const v of videos) {
+    const r = v.getBoundingClientRect();
+    const area = r.width * r.height;
+    if (area > bestArea) {
+      bestArea = area;
+      best = v;
+    }
+  }
+  return best;
+}
+
 function ensureVideoAttached(): void {
-  const video = activeVideo || (document.querySelector('video') as HTMLVideoElement | null);
+  const video =
+    activeVideo && activeVideo.isConnected ? activeVideo : findBestVideoElement();
   if (video) {
     activeVideo = video;
     subtitleBar?.attachToVideo(video);
     setupVideoTracking(video);
     if (currentSubtitles.length === 0) {
-      subtitleBar?.setStatusText('ESL: включите CC', false);
+      subtitleBar?.setStatusText('Нет субтитров', false);
     }
   }
 }
@@ -622,6 +663,8 @@ async function detectAndSetupSubtitles(): Promise<void> {
         }
       }
     }
+
+    ensureVideoAttached();
 
     // Also scan inline scripts for .vtt / .srt URLs if no English track found yet
     const hasEnglish = currentSubtitles.some((t) => (t.language || '').toLowerCase().startsWith('en'));
