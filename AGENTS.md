@@ -137,21 +137,16 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
   - **OpenRouter BYOK Smart Translation (`✨ Сленг`):** user-provided free API key for contextual slang/idiom explanations in both video tooltip and Popup translator (while keeping Google Translate free & instant by default).
 - **Telegram Mini App (`@lyazgin_esl_bot` on GitHub Pages):**
   - `iOS Glass` 4-tab UI, `startapp` / `tgWebAppStartParam` auto-connect, customizable study rules (3 pace presets, daily goal `10/15/25/40/custom/unlimited`, mastery threshold `3-7`, reverse cards), decomposed Daily Goal with round-robin drill refill + same-day SRS guard, 4 exercise modes (`Микс`, `Карточки`, `Тест`, `Цитата`), session error re-queue, 5 hearts with heal mode, XP/Levels/Combo/6 Badges, `+50 XP` daily bonus, Free Practice, 7-day activity chart, series/status filters, and daily reminder settings.
-- **Cloudflare Worker + D1 (`esl-sync-worker.paltsemvnebo.workers.dev`):** deployed for 6-digit sync.
+- **Cloudflare Worker + D1 (`esl-sync-worker.paltsemvnebo.workers.dev`):** deployed with `sync_buckets` + `reminders` tables, `BOT_TOKEN` secret, hourly cron reminders, and `@BotFather` Main Mini App active (`t.me/lyazgin_esl_bot?startapp=...`).
 
 ### Immediate Next Steps (Pending User Action / Next Sprint)
-1. **Configure `@BotFather` Main Mini App** on `@lyazgin_esl_bot` (`/mybots` → `Bot Settings` → `Configure Mini App`) so `t.me/lyazgin_esl_bot?startapp=XXXXXX` deep-links & QR codes launch directly into the Mini App (also bump `?v=8` on `setChatMenuButton` if needed).
-2. **Deploy D1 `reminders` schema & `BOT_TOKEN` secret** (run once in `packages/sync-worker`):
-   - `npx wrangler d1 execute esl-sync-db --remote --file=schema.sql -y`
-   - `npx wrangler secret put BOT_TOKEN` + `npx wrangler deploy`
-3. **Chrome Web Store Submission (Blocked on user's $5 Google Developer payment profile / India->new profile switch):**
-   - Upload `packages/extension/english-subtitle-learner-v1.0.0.zip`
+1. **Top 5–7 Streaming Sites QA:**
+   - Smoke-test on 5+ popular streaming sites (HDRezka, KinoGo, LordFilm, Seasonvar, Zetflix) to catch any new balancer iframe edge cases, plus E2E sync check (`?startapp=` -> `@lyazgin_esl_bot`).
+2. **Chrome Web Store Submission (Blocked on user's $5 Google Developer payment profile / India->new profile switch):**
+   - Upload `packages/extension/english-subtitle-learner-v1.0.0.zip` (+ Edge Add-ons).
    - Set Privacy Policy URL: `https://paltsemvnebo.github.io/english-subtitle-learner/privacy.html`
    - Prepare 1280×800 promotional screenshots (YouTube/movie dual subtitles + `✨ Сленг` tooltip + iOS Glass Popup + Telegram Mini App).
-4. **Top 5–7 Streaming Sites QA & PR / Reels Launch:**
-   - Smoke-test on 5+ popular streaming sites (HDRezka, KinoGo, LordFilm, Seasonvar, Zetflix) to catch any new balancer iframe edge cases.
-5. **v1.1+ Backlog (After CWS Launch & Reels Traffic):**
-   - Viral quote-card image export/sharing for Stories/Telegram.
-   - Paid/Pro features: Anki `.tsv` / JSON export, curated series phrase packs via Telegram Stars / `@Tribute`.
-   - Competitor parity ideas (InterSub): double-click/selection word translation on regular websites, "subtitles only on pause" listening mode, separate EN/RU font scales, Coursera/Udemy QA, mobile QR remote control.
-   - Monetization hooks inside `@lyazgin_esl_bot` (affiliate recommendations, sponsor slot on session-complete screen).
+3. **Launch & PR Attack (see `🏆 Конкурентный анализ InterSub и Стратегия победы.md`):**
+   - Reels/Shorts + English tutor collab (`~10k` IG), Product Radar, Habr, VC.ru, Pikabu, DTF.
+4. **v1.1+ Backlog:**
+   - Pro AI Tutor (`DeepSeek / GPT-mini` + SBP / Мир / Telegram Stars `~299 ₽/мес`), A1–A2 frequency filter, VK Video / Rutube / Кинопоиск, Shadowing mode, Anki `.tsv` export, Coursera/Udemy, local MP4/MKV player, Whisper ASR, mobile QR remote control.
