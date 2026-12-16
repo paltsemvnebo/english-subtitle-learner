@@ -140,13 +140,11 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
 - **Cloudflare Worker + D1 (`esl-sync-worker.paltsemvnebo.workers.dev`):** deployed with `sync_buckets` + `reminders` tables, `BOT_TOKEN` secret, hourly cron reminders, and `@BotFather` Main Mini App active (`t.me/lyazgin_esl_bot?startapp=...`).
 
 ### Immediate Next Steps (Pending User Action / Next Sprint)
-1. **Top 5–7 Streaming Sites QA:**
-   - Smoke-test on 5+ popular streaming sites (HDRezka, KinoGo, LordFilm, Seasonvar, Zetflix) to catch any new balancer iframe edge cases, plus E2E sync check (`?startapp=` -> `@lyazgin_esl_bot`).
-2. **Chrome Web Store Submission (Blocked on user's $5 Google Developer payment profile / India->new profile switch):**
-   - Upload `packages/extension/english-subtitle-learner-v1.0.0.zip` (+ Edge Add-ons).
+1. **Chrome Web Store & Edge Add-ons Submission (Blocked on user's $5 Google Developer payment profile / India->new profile switch):**
+   - Upload `packages/extension/english-subtitle-learner-v1.0.0.zip` to Chrome Web Store + Microsoft Edge Add-ons.
    - Set Privacy Policy URL: `https://paltsemvnebo.github.io/english-subtitle-learner/privacy.html`
    - Prepare 1280×800 promotional screenshots (YouTube/movie dual subtitles + `✨ Сленг` tooltip + iOS Glass Popup + Telegram Mini App).
-3. **Launch & PR Attack (see `🏆 Конкурентный анализ InterSub и Стратегия победы.md`):**
+2. **Launch & PR Attack (see `📊 Маркетинг и Конкуренты/`):**
    - Reels/Shorts + English tutor collab (`~10k` IG), Product Radar, Habr, VC.ru, Pikabu, DTF.
-4. **v1.1+ Backlog:**
-   - Pro AI Tutor (`DeepSeek / GPT-mini` + SBP / Мир / Telegram Stars `~299 ₽/мес`), A1–A2 frequency filter, VK Video / Rutube / Кинопоиск, Shadowing mode, Anki `.tsv` export, Coursera/Udemy, local MP4/MKV player, Whisper ASR, mobile QR remote control.
+3. **Quick Wins & v1.1+ Backlog:**
+   - Кинопоиск (`hd.kinopoisk.ru`) + VK Video / Rutube, Shadowing mode (`S`), Pro AI Tutor (`DeepSeek / GPT-mini` + СБП / Мир / Telegram Stars `~299 ₽/мес`), A1–A2 frequency filter, Anki `.tsv` export, Coursera/Udemy, local MP4/MKV player, drag-and-drop `.srt/.vtt`, lemmatization + IPA + FSRS, Whisper ASR, mobile QR remote control.
