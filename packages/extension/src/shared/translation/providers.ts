@@ -14,6 +14,13 @@ export interface TranslationProvider {
     targetLang: string,
     settings: ExtensionSettings
   ): Promise<TranslationResult>;
+  /** Optional: batch translate multiple short lines in one request */
+  translateBatch?(
+    texts: string[],
+    sourceLang: string,
+    targetLang: string,
+    settings: ExtensionSettings
+  ): Promise<string[]>;
   /** Optional: get dictionary definitions */
   getDefinitions?(
     word: string,
@@ -225,6 +232,60 @@ export class GoogleTranslateProvider implements TranslationProvider {
       targetLang,
       provider: this.name,
     };
+  }
+
+  async translateBatch(
+    texts: string[],
+    sourceLang: string,
+    targetLang: string,
+    settings: ExtensionSettings
+  ): Promise<string[]> {
+    const clean = texts.map((t) => t.replace(/\s+/g, ' ').trim());
+    if (clean.length === 0) return [];
+    if (clean.length === 1) {
+      const single = await this.translate(clean[0], sourceLang, targetLang, settings);
+      return [single.translatedText];
+    }
+
+    try {
+      const joined = clean.join('\n');
+      const params = new URLSearchParams({
+        client: 'gtx',
+        sl: sourceLang || 'auto',
+        tl: targetLang,
+        dt: 't',
+        q: joined,
+      });
+
+      const response = await fetch(
+        `https://translate.googleapis.com/translate_a/single?${params}`,
+        {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+          },
+        }
+      );
+
+      if (response.ok) {
+        const data = await response.json();
+        const combined = data[0]?.map((item: any) => item[0]).join('') || '';
+        const lines = combined.split(/\r?\n/).map((l: string) => l.trim());
+        if (lines.length === clean.length && lines.every((l: string) => l.length > 0)) {
+          return lines;
+        }
+      }
+    } catch {
+      // Fall back to parallel single requests below
+    }
+
+    const fallbackResults = await Promise.all(
+      clean.map((item) =>
+        this.translate(item, sourceLang, targetLang, settings)
+          .then((r) => r.translatedText)
+          .catch(() => '')
+      )
+    );
+    return fallbackResults;
   }
 }
 

@@ -186,6 +186,7 @@ export type MessageType =
   | 'GET_SUBTITLES'
   | 'SUBTITLES_FOUND'
   | 'TRANSLATE_WORD'
+  | 'TRANSLATE_BATCH'
   | 'TRANSLATION_RESULT'
   | 'SAVE_WORD'
   | 'WORD_SAVED'
@@ -223,6 +224,14 @@ export interface TranslateWordMessage extends BaseMessage<'TRANSLATE_WORD'> {
   payload: {
     word: string;
     context?: string;
+    sourceLang?: string;
+    targetLang?: string;
+  };
+}
+
+export interface TranslateBatchMessage extends BaseMessage<'TRANSLATE_BATCH'> {
+  payload: {
+    texts: string[];
     sourceLang?: string;
     targetLang?: string;
   };
@@ -288,6 +297,7 @@ export type ExtensionMessage =
   | GetSubtitlesMessage
   | SubtitlesFoundMessage
   | TranslateWordMessage
+  | TranslateBatchMessage
   | TranslationResultMessage
   | SaveWordMessage
   | WordSavedMessage

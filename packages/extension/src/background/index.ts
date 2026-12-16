@@ -125,6 +125,9 @@ async function handleMessage(message: ExtensionMessage, sender: chrome.runtime.M
     case 'TRANSLATE_WORD':
       return await translateWord(message.payload.word, message.payload.context);
 
+    case 'TRANSLATE_BATCH':
+      return await translateBatch(message.payload.texts);
+
     case 'EXPLAIN_WITH_AI':
       return await explainWithAI(message.payload);
 
@@ -222,26 +225,43 @@ function notifyContentScripts(type: string, payload: any): void {
   });
 }
 
+const bgTranslationCache = new Map<string, string>();
+const MAX_BG_CACHE = 3000;
+
+function setBgCache(key: string, value: string): void {
+  if (bgTranslationCache.size >= MAX_BG_CACHE) {
+    const firstKey = bgTranslationCache.keys().next().value;
+    if (firstKey !== undefined) bgTranslationCache.delete(firstKey);
+  }
+  bgTranslationCache.set(key, value);
+}
+
 // Translate word
 async function translateWord(word: string, context?: string): Promise<TranslationResult> {
   const provider = getDefaultProvider(settingsCache);
+  const src = settingsCache.sourceLanguage || 'en';
+  const tgt = settingsCache.targetLanguage || 'ru';
+  const cacheKey = `${provider.name}:${src}:${tgt}:${word}`;
+  const cached = bgTranslationCache.get(cacheKey);
+  if (cached && !context) {
+    return {
+      sourceText: word,
+      translatedText: cached,
+      sourceLang: src,
+      targetLang: tgt,
+      provider: provider.name,
+    };
+  }
 
   try {
-    const result = await provider.translate(
-      word,
-      settingsCache.sourceLanguage,
-      settingsCache.targetLanguage,
-      settingsCache
-    );
+    const result = await provider.translate(word, src, tgt, settingsCache);
+    if (result?.translatedText) {
+      setBgCache(cacheKey, result.translatedText);
+    }
 
     // Get definitions if available
     if (provider.getDefinitions) {
-      const definitions = await provider.getDefinitions(
-        word,
-        settingsCache.sourceLanguage,
-        settingsCache.targetLanguage,
-        settingsCache
-      );
+      const definitions = await provider.getDefinitions(word, src, tgt, settingsCache);
       if (definitions.length > 0) {
         (result as any).definitions = definitions;
       }
@@ -252,6 +272,56 @@ async function translateWord(word: string, context?: string): Promise<Translatio
     console.error('[ESL] Translation failed:', error);
     throw error;
   }
+}
+
+// Batch translate upcoming subtitle lines ahead of playback
+async function translateBatch(texts: string[]): Promise<{ translations: Record<string, string> }> {
+  const provider = getDefaultProvider(settingsCache);
+  const src = settingsCache.sourceLanguage || 'en';
+  const tgt = settingsCache.targetLanguage || 'ru';
+  const translations: Record<string, string> = {};
+  const missing: string[] = [];
+
+  for (const raw of texts) {
+    const clean = raw.replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    const key = `${provider.name}:${src}:${tgt}:${clean}`;
+    const cached = bgTranslationCache.get(key);
+    if (cached) {
+      translations[clean] = cached;
+    } else if (!missing.includes(clean)) {
+      missing.push(clean);
+    }
+  }
+
+  if (missing.length === 0) {
+    return { translations };
+  }
+
+  try {
+    const translatedList = provider.translateBatch
+      ? await provider.translateBatch(missing, src, tgt, settingsCache)
+      : await Promise.all(
+          missing.map((item) =>
+            provider
+              .translate(item, src, tgt, settingsCache)
+              .then((r) => r.translatedText)
+              .catch(() => '')
+          )
+        );
+
+    missing.forEach((clean, idx) => {
+      const tr = translatedList[idx]?.trim();
+      if (tr) {
+        setBgCache(`${provider.name}:${src}:${tgt}:${clean}`, tr);
+        translations[clean] = tr;
+      }
+    });
+  } catch (error) {
+    console.error('[ESL] Batch translation failed:', error);
+  }
+
+  return { translations };
 }
 
 // Explain slang / idioms / contextual meaning via OpenRouter (user-provided key)

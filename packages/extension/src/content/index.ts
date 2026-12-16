@@ -495,6 +495,11 @@ async function handleMessage(message: ExtensionMessage, _sender: chrome.runtime.
       if (message.payload?.ui?.controlsOffset) {
         subtitleBar?.setControlsOffset(message.payload.ui.controlsOffset);
       }
+      if (message.payload?.targetLanguage || message.payload?.translationProvider) {
+        cueTranslationCache.clear();
+        inFlightTranslations.clear();
+        updateCurrentCueDisplay();
+      }
       return { success: true };
 
     case 'PING':
@@ -651,6 +656,59 @@ function getRussianCueAt(time: number): string | null {
   return matchingCue?.text || null;
 }
 
+function normalizeCueText(raw: string): string {
+  return raw.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function prefetchUpcomingTranslations(startTime: number): void {
+  if (currentMode === 'en' || currentCues.length === 0) return;
+  if (getRussianCueAt(startTime)) return;
+
+  let startIdx = currentCues.findIndex((c) => c.endTime >= startTime - 0.5);
+  if (startIdx < 0) startIdx = 0;
+
+  const windowCues = currentCues.slice(startIdx, startIdx + 14);
+  const uncached: string[] = [];
+  let nearMissing = false;
+
+  for (let i = 0; i < windowCues.length; i++) {
+    const clean = normalizeCueText(windowCues[i].text);
+    if (!clean) continue;
+    if (!cueTranslationCache.has(clean) && !inFlightTranslations.has(clean) && !uncached.includes(clean)) {
+      uncached.push(clean);
+      if (i < 6) nearMissing = true;
+    }
+  }
+
+  if (uncached.length === 0) return;
+  if (!nearMissing && uncached.length < 6) return;
+
+  const batch = uncached.slice(0, 12);
+  batch.forEach((t) => inFlightTranslations.add(t));
+
+  sendRuntimeMessage<{ translations?: Record<string, string> }>({
+    type: 'TRANSLATE_BATCH',
+    payload: { texts: batch },
+  })
+    .then((res) => {
+      const map = res?.translations || {};
+      let updatedAny = false;
+      for (const [src, translated] of Object.entries(map)) {
+        if (translated) {
+          cueTranslationCache.set(src, translated);
+          updatedAny = true;
+        }
+      }
+      if (updatedAny) {
+        updateCurrentCueDisplay();
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      batch.forEach((t) => inFlightTranslations.delete(t));
+    });
+}
+
 function requestSentenceTranslation(cleanText: string, onDone: (translated: string) => void): void {
   if (!cleanText) return;
   const cached = cueTranslationCache.get(cleanText);
@@ -684,6 +742,10 @@ function updateCurrentCueDisplay(): void {
     (c) => currentTime >= c.startTime && currentTime <= c.endTime
   ) || null;
 
+  if (currentCues.length > 0 && currentMode !== 'en') {
+    prefetchUpcomingTranslations(currentTime);
+  }
+
   if (cue) {
     hasActiveTimedCue = true;
     if (currentMode === 'en') {
@@ -697,7 +759,7 @@ function updateCurrentCueDisplay(): void {
       return;
     }
 
-    const cleanEn = cue.text.replace(/<[^>]+>/g, '').trim();
+    const cleanEn = normalizeCueText(cue.text);
     const cachedRu = cueTranslationCache.get(cleanEn) || null;
     subtitleBar.updateCue(cue, cachedRu);
 
