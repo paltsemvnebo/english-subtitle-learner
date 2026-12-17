@@ -21,8 +21,9 @@
 | **Telegram Mini App** | `https://paltsemvnebo.github.io/english-subtitle-learner/` | Bot `@lyazgin_esl_bot` (`setChatMenuButton` currently points to `?v=7`) |
 | **Privacy Policy** | `https://paltsemvnebo.github.io/english-subtitle-learner/privacy.html` | Hosted from `packages/miniapp/public/privacy.html` |
 | **Sync Worker (D1)** | `https://esl-sync-worker.paltsemvnebo.workers.dev` | Cloudflare Worker + D1 (`esl-sync-db`, id `1add9ac0-a7e8-4a8c-9c57-28aae4a8b581`) |
-| **CWS Release Zip** | `packages/extension/english-subtitle-learner-v1.0.0.zip` | Built from `packages/extension/dist` via `pnpm --filter extension run zip` |
-| **Obsidian Docs** | Root `📋 PRD и Архитектура.md`, `📋 Задачи.md`, `💰 Монетизация и Анализ рынка.md`, `📅 Итоги дня — 16.12.2026.md` + `📊 Маркетинг и Конкуренты/` (`🏆 Конкурентный анализ InterSub...md`, `🌍 Конкурентный ландшафт РФ и СНГ (2026).md`, `⚖️ DeepResearch от ChatGPT — Анализ перспектив и Go-No-Go.md`, `🧭 DeepResearch от Gemini — Feasibility Study (39 из 100).md`, `📉 DeepResearch от Claude — Жёсткий аудит (30 из 100).md`, `📣 Плейбук запуска — ASO, PR и Отстройка.md`, `🎬 Сценарий WOW-демо для сопартнёра.md`) | Tasks also synced to `../../TaskNotes/Tasks/` (`#task`, `[[🇬🇧 English Subtitle Extension]]`) |
+| **Chrome Web Store** | `https://chromewebstore.google.com/detail/cgnlhlmlggfpjikapocolamckchmpgba` | ID `cgnlhlmlggfpjikapocolamckchmpgba`, submitted `18.12.2026` as `Unlisted` (`Pending review`) |
+| **CWS Release Zip** | `packages/extension/english-subtitle-learner-v1.0.0.zip` | Built (`d29b08d`) + `cws-screenshots/01-subtitles-1280x800.jpg` |
+| **Obsidian Docs** | Root `📋 PRD и Архитектура.md`, `📋 Задачи.md`, `💰 Монетизация и Анализ рынка.md`, `📅 Итоги дня — 16.12.2026.md`, `📅 Итоги дня — 18.12.2026.md` + `📊 Маркетинг и Конкуренты/` (`🏆 Конкурентный анализ InterSub...md`, `🌍 Конкурентный ландшафт РФ и СНГ (2026).md`, `⚖️ DeepResearch от ChatGPT — Анализ перспектив и Go-No-Go.md`, `🧭 DeepResearch от Gemini — Feasibility Study (39 из 100).md`, `📉 DeepResearch от Claude — Жёсткий аудит (30 из 100).md`, `📣 Плейбук запуска — ASO, PR и Отстройка.md`, `🎬 Сценарий WOW-демо для сопартнёра.md`) | Tasks also synced to `../../TaskNotes/Tasks/` (`#task`, `[[🇬🇧 English Subtitle Extension]]`) |
 
 ---
 
@@ -122,8 +123,8 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
    - Mini App learning rules: never show technical jargon like "SRS" in user-facing Russian copy; keep the **same-day SRS advance guard** in `reviewWord()` so round-robin daily-goal drill rounds don't over-advance intervals in a single day.
    - Telegram WebView caches Mini App HTML aggressively: after updating `packages/miniapp`, bump `?v=N` via Bot API `setChatMenuButton` if immediate cache refresh is needed.
    - **No TTS speaker buttons:** removed intentionally because free TTS endpoints either required Referer workarounds or spelled short words letter-by-letter.
-5. **Sync Quota Protection:**
-   - `background/index.ts` sets `dictionaryDirty = true` on `saveWord`/`deleteWord` and syncs to Cloudflare D1 at most once every **5 minutes** (or immediately on explicit `SYNC_NOW`).
+5. **Sync Quota Protection (MV3 Safe):**
+   - `background/index.ts` marks `esl_dictionary_dirty` both in memory and `chrome.storage.local` on `saveWord`/`deleteWord`/`importDictionary`, and schedules a `chrome.alarms` wakeup (`5` minutes, permission `alarms`, never `setInterval`) so D1 sync survives MV3 service worker sleep while syncing at most once every **5 minutes** (or immediately on `SYNC_NOW`).
 6. **Unified Hover Zone & Async Lookup Guard (`overlay.ts` + `content/index.ts`):**
    - In `ui.trigger === 'hover'`, `SubtitleBar` and `TranslationOverlay` share a unified hover state (`isHoveringBar || isHoveringOverlay` with ~140–200ms bridge delays). Leaving both automatically hides hover-opened tooltips and resumes `activeVideo.play()` (only if paused by hover/overlay, never overriding manual user pauses).
    - Guard all async `TRANSLATE_WORD` / `EXPLAIN_WITH_AI` renders with `activeLookupSeq` so closed tooltips never pop back up late.
@@ -134,6 +135,8 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
    - Maintain strict 1-to-1 parity between `📋 Задачи.md` and `../../TaskNotes/Tasks/` (`#task`, `[[🇬🇧 English Subtitle Extension]]`, `high` = Stages 1–3, `low` = frozen Stage 4).
    - **Never build Stage 4 features** before Stage 1 blockers and the 30-day Kill Gate pass.
    - **Compliance:** No VPN CPA/affiliate links; СБП/Mir only on external website (Stars only inside Telegram); `erid` on VK/Дзен/Rutube/MAX ads; zero pirate-mirror mentions in Chrome Web Store listings or payment flows.
+9. **"Подведи итог в Obsidian" Workflow Convention:**
+   - Whenever the user says `"подведи итог в Obsidian"` (wrap up in Obsidian), save a full `📅 Итоги дня — DD.MM.YYYY.md` note (commits, deployed URLs/IDs, decisions, backlog ideas), close finished tasks in both `📋 Задачи.md` and `../../TaskNotes/Tasks/` with `completedDate` + strict 1-to-1 parity check, update `AGENTS.md` (keeping it `< 24,000` bytes) with any new stable facts/IDs/invariants, and commit + push to `origin/main`.
 
 ---
 
@@ -155,8 +158,8 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter extension run zip
    - Compliance cleanup: remove VPN CPA ideas, keep СБП/Mir strictly on website (Stars only inside Telegram), apply `erid` on VK/Дзен/Rutube/MAX, keep CWS listing free of pirate mirror mentions.
    - Add Free trainer cap (`10` new words/day; screen translation unlimited) + Early Access pre-order screen (`1 490 ₽/yr` refundable) before launch.
 2. **Stage 2 — Partner Alignment & Store Launch (P1):**
-   - Conduct Olya's WOW-demo & sign trial/KPI terms (30d trial -> 24m vesting / 6m cliff).
-   - Submit `packages/extension/english-subtitle-learner-v1.0.0.zip` to Chrome Web Store (`$5` dev profile + 1280×800 screenshots + `privacy.html`) & Microsoft Edge Add-ons; add Кинопоиск (`hd.kinopoisk.ru`) + VK Video / Rutube detectors as convenience wedges.
+   - ✅ Olya's WOW-demo done (5 beta testers agreed; EN-EN & alphabetical sort added to Stage 4) & CWS submitted (`cgnlhlmlggfpjikapocolamckchmpgba`, `Unlisted` — `Pending review`).
+   - Next: sign trial/KPI terms with Olya (30d trial -> 24m vesting / 6m cliff), publish to Microsoft Edge Add-ons; add Кинопоиск (`hd.kinopoisk.ru`) + VK Video / Rutube detectors as convenience wedges.
 3. **Stage 3 — 30-Day Validation Sprint & Kill Gate (P1):**
    - Run 4-week validation (10 interviews, 30 tutor DMs, 10 VK Clips / Shorts, Habr/VC/Pikabu/DTF), test B2B Tutor Cabinet (`~990 ₽/mo` — 3 prepays before coding), and enforce Kill Criteria on Day 30 (`>= 150` installs, `>= 5` prepays, `D7 >= 12–25%`, `>= 3` partners).
 4. **Stage 4 — Frozen Backlog (Build ONLY after passing Kill Gate):**
