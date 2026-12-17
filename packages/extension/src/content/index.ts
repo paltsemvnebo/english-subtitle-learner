@@ -641,6 +641,66 @@ async function handleMessage(message: ExtensionMessage, _sender: chrome.runtime.
     case 'PING':
       return { pong: true, source: 'content' };
 
+    case 'SHOW_TRANSLATION': {
+      const { word, translation } = message.payload || {};
+      if (!word || !translation || window !== window.top) {
+        return { ignored: true };
+      }
+      const sel = window.getSelection();
+      let rect = new DOMRect(window.innerWidth / 2 - 40, window.innerHeight / 3, 80, 20);
+      if (sel && sel.rangeCount > 0) {
+        const selRect = sel.getRangeAt(0).getBoundingClientRect();
+        if (selRect.width > 0 || selRect.height > 0) {
+          rect = selRect;
+        }
+      }
+      const seq = ++activeLookupSeq;
+      const overlay = ensureOverlayWithHover();
+      let isSaved = false;
+      const renderContextTooltip = () => {
+        if (seq !== activeLookupSeq) return;
+        overlay.show(
+          {
+            word,
+            translation,
+            definitions: translation.definitions,
+            contextSentence: word,
+            isSaved,
+          },
+          {
+            x: rect.left + rect.width / 2,
+            y: rect.top,
+            preferredPosition: 'auto',
+          }
+        );
+      };
+      overlay.setActionCallback(async (action, targetWord) => {
+        if (action === 'save' && !isSaved) {
+          await sendRuntimeMessage({
+            type: 'SAVE_WORD',
+            payload: {
+              word: targetWord,
+              translation: translation.translatedText,
+              context: {
+                sentence: targetWord,
+                timestamp: 0,
+                pageUrl: window.location.href,
+                mediaInfo: { title: getCleanMediaTitle(), source: getSourceHost() },
+              },
+            },
+          }).catch(() => {});
+          isSaved = true;
+          renderContextTooltip();
+        } else if (action === 'copy') {
+          navigator.clipboard?.writeText(`${targetWord} — ${translation.translatedText}`).catch(() => {});
+        } else if (action === 'close') {
+          closeOverlay();
+        }
+      });
+      renderContextTooltip();
+      return { success: true };
+    }
+
     default:
       return { error: 'Unknown message type' };
   }
@@ -774,9 +834,14 @@ function setupVideoTracking(video: HTMLVideoElement): void {
     else setTimeout(extract, 350);
   };
 
-  video.textTracks?.addEventListener?.('addtrack', (e: TrackEvent) => {
-    if (e.track) captureTextTrack(e.track);
-  });
+  if (video.textTracks) {
+    for (let i = 0; i < video.textTracks.length; i++) {
+      captureTextTrack(video.textTracks[i]);
+    }
+    video.textTracks.addEventListener?.('addtrack', (e: TrackEvent) => {
+      if (e.track) captureTextTrack(e.track);
+    });
+  }
 
   // Live DOM caption observer (YouTube .ytp-caption-segment + VideoJS/JWPlayer/Plyr)
   setupDOMCaptionObserver();
@@ -1369,6 +1434,8 @@ new MutationObserver(() => {
     currentSubtitles = [];
     currentCues = [];
     activeTrackIndex = 0;
+    hasActiveTimedCue = false;
+    inFlightTranslations.clear();
     seenUrls.clear();
     subtitleBar?.updateCue(null);
     setTimeout(() => {

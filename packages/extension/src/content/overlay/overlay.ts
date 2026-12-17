@@ -291,7 +291,7 @@ export class TranslationOverlay {
     // Horizontal centering with viewport bounds
     left = x - tooltipRect.width / 2;
     const minLeft = 8;
-    const maxLeft = viewportWidth - tooltipRect.width - 8;
+    const maxLeft = Math.max(minLeft, viewportWidth - tooltipRect.width - 8);
     left = Math.max(minLeft, Math.min(maxLeft, left));
 
     this.container.style.left = `${left}px`;

@@ -67,6 +67,10 @@ export function OptionsApp() {
       },
       (res) => {
         setSyncing(false);
+        if (chrome.runtime.lastError) {
+          setSyncMsg(`Ошибка: ${chrome.runtime.lastError.message}`);
+          return;
+        }
         if (res?.success) {
           if (res.syncCode && res.syncCode !== settings.sync?.config?.syncCode) {
             updateSettings({
@@ -120,7 +124,7 @@ export function OptionsApp() {
             <span className="step-badge">1</span>
             <div className="step-title">Открой видео (YouTube / сериал)</div>
             <div className="step-desc">
-              На YouTube субтитры включатся и подгрузятся сами. На других сайтах (HDRezka, LordFilm и др.) просто выбери английские субтитры в плеере.
+              На YouTube субтитры включатся и подгрузятся сами. На других видеосайтах (VK Видео, Кинопоиск, образовательные платформы и HTML5-плееры) просто выбери английские субтитры в плеере.
             </div>
           </div>
           <div className="step-card">

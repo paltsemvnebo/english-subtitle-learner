@@ -6,7 +6,7 @@ export default {
   manifest_version: 3,
   name: isDev ? '[DEV] English Subtitle Learner' : 'English Subtitle Learner',
   version: packageJson.version,
-  description: 'Dual interactive subtitles for YouTube and HTML5/HLS video players. Click or drag words to translate, listen, and sync to Telegram.',
+  description: 'Dual interactive subtitles for YouTube and HTML5/HLS video players. Click or drag words to translate and sync to Telegram.',
   icons: {
     16: 'src/assets/icons/icon-16.png',
     32: 'src/assets/icons/icon-32.png',
@@ -49,7 +49,7 @@ export default {
   permissions: [
     'storage',
     'activeTab',
-    'scripting',
+    'alarms',
     'contextMenus',
     'notifications',
   ],

@@ -57,6 +57,7 @@ export function PopupApp() {
 
   // Active tab subtitle status
   const [tabStatus, setTabStatus] = useState<TabSubtitleStatus | null>(null);
+  const [footerSyncing, setFooterSyncing] = useState(false);
 
   const showToast = (text: string) => {
     setToast(text);
@@ -67,7 +68,6 @@ export function PopupApp() {
 
   useEffect(() => {
     loadSettings();
-    loadDictionary();
     checkActiveTab();
   }, []);
 
@@ -322,6 +322,38 @@ export function PopupApp() {
   const syncCode = settings?.sync?.config?.syncCode || '';
   const telegramUrl = buildTelegramDeepLink(syncCode);
 
+  const openTelegramWithSync = async () => {
+    if (syncCode) {
+      chrome.tabs.create({ url: telegramUrl });
+      return;
+    }
+    if (footerSyncing) return;
+    setFooterSyncing(true);
+    try {
+      const res = await sendMessage({
+        type: 'SYNC_NOW',
+        payload: {
+          provider: 'cloudflare',
+          syncCode: '',
+          workerUrl: settings?.sync?.config?.workerUrl,
+        },
+        requestId: Date.now().toString(),
+        timestamp: Date.now(),
+      });
+      if (res?.success && res?.syncCode) {
+        await loadSettings();
+        chrome.tabs.create({ url: buildTelegramDeepLink(res.syncCode) });
+        return;
+      }
+      showToast(res?.error || 'Не удалось создать код — проверьте интернет');
+    } catch {
+      showToast('Не удалось подключиться — открываю бота без кода');
+      chrome.tabs.create({ url: BOT_BASE_URL });
+    } finally {
+      setFooterSyncing(false);
+    }
+  };
+
   const setSubtitleMode = async (mode: SubtitleMode) => {
     setTabStatus((prev) => (prev ? { ...prev, subtitleMode: mode } : prev));
     await handleNestedSettingChange('ui', 'subtitleMode', mode);
@@ -565,9 +597,14 @@ export function PopupApp() {
           type="button"
           className="btn primary"
           style={{ width: '100%' }}
-          onClick={() => chrome.tabs.create({ url: telegramUrl })}
+          disabled={footerSyncing}
+          onClick={openTelegramWithSync}
         >
-          {syncCode ? 'Открыть тренажёр в 1 клик (@lyazgin_esl_bot)' : 'Открыть тренажёр в Telegram'}
+          {footerSyncing
+            ? 'Создаю код и подключаю Telegram...'
+            : syncCode
+              ? 'Открыть тренажёр в 1 клик (@lyazgin_esl_bot)'
+              : 'Подключить Telegram в 1 клик (@lyazgin_esl_bot)'}
         </button>
       </footer>
     </div>
@@ -863,6 +900,10 @@ function SettingsTab({
       },
       (res) => {
         setSyncing(false);
+        if (chrome.runtime.lastError) {
+          setSyncMsg(`Ошибка: ${chrome.runtime.lastError.message}`);
+          return;
+        }
         if (res?.success) {
           if (res.syncCode && res.syncCode !== syncCode) {
             onNestedSettingChange('sync', 'config', {

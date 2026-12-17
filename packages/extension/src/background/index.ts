@@ -43,10 +43,14 @@ const DEFAULT_SETTINGS: ExtensionSettings = {
 let settingsCache: ExtensionSettings = DEFAULT_SETTINGS;
 let dictionaryCache: SavedWord[] = [];
 let dictionaryDirty = false;
+let lastSyncTimestamp = 0;
+
+const SYNC_ALARM_NAME = 'esl-sync-batch';
+const SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
 // Register listeners synchronously at top-level (MV3 requirement)
 setupMessageListener();
-setupContextMenus();
+setupAlarms();
 
 const initPromise = init();
 
@@ -55,6 +59,11 @@ async function init(): Promise<void> {
   await loadSettings();
   await loadDictionary();
   updateActionBadge();
+  if (dictionaryDirty && Date.now() - lastSyncTimestamp >= SYNC_INTERVAL_MS) {
+    void maybeRunScheduledSync();
+  } else if (dictionaryDirty) {
+    ensureSyncAlarm();
+  }
   console.log('[ESL] Background initialized');
 }
 
@@ -93,23 +102,60 @@ async function saveSettings(): Promise<void> {
   });
 }
 
-// Load dictionary from IndexedDB (via storage.local for now)
+// Load dictionary from storage.local (plus persisted dirty/sync timestamps for MV3 wakeups)
 async function loadDictionary(): Promise<void> {
   return new Promise((resolve) => {
-    chrome.storage.local.get('esl_dictionary', (result) => {
-      if (result.esl_dictionary) {
-        dictionaryCache = result.esl_dictionary;
+    chrome.storage.local.get(
+      ['esl_dictionary', 'esl_dictionary_dirty', 'esl_last_sync_ts'],
+      (result) => {
+        if (Array.isArray(result.esl_dictionary)) {
+          dictionaryCache = result.esl_dictionary;
+        }
+        dictionaryDirty = Boolean(result.esl_dictionary_dirty);
+        lastSyncTimestamp = typeof result.esl_last_sync_ts === 'number' ? result.esl_last_sync_ts : 0;
+        resolve();
       }
-      resolve();
-    });
+    );
   });
 }
 
 // Save dictionary to storage
 async function saveDictionary(): Promise<void> {
   return new Promise((resolve) => {
-    chrome.storage.local.set({ esl_dictionary: dictionaryCache }, resolve);
+    chrome.storage.local.set(
+      {
+        esl_dictionary: dictionaryCache,
+        esl_dictionary_dirty: dictionaryDirty,
+        esl_last_sync_ts: lastSyncTimestamp,
+      },
+      resolve
+    );
   });
+}
+
+function persistSyncMeta(): void {
+  try {
+    chrome.storage.local.set({
+      esl_dictionary_dirty: dictionaryDirty,
+      esl_last_sync_ts: lastSyncTimestamp,
+    });
+  } catch {}
+}
+
+function ensureSyncAlarm(): void {
+  try {
+    chrome.alarms?.get(SYNC_ALARM_NAME, (existing) => {
+      if (!existing) {
+        chrome.alarms.create(SYNC_ALARM_NAME, { delayInMinutes: 5, periodInMinutes: 5 });
+      }
+    });
+  } catch {}
+}
+
+function markDictionaryDirty(): void {
+  dictionaryDirty = true;
+  persistSyncMeta();
+  ensureSyncAlarm();
 }
 
 // Generate UUID
@@ -424,7 +470,7 @@ async function saveWord(wordData: Omit<SavedWord, 'id' | 'createdAt' | 'updatedA
   }
 
   await saveDictionary();
-  dictionaryDirty = true;
+  markDictionaryDirty();
   return word;
 }
 
@@ -457,7 +503,7 @@ async function deleteWord(id: string): Promise<{ success: boolean }> {
   if (index >= 0) {
     dictionaryCache.splice(index, 1);
     await saveDictionary();
-    dictionaryDirty = true;
+    markDictionaryDirty();
     return { success: true };
   }
   return { success: false };
@@ -503,6 +549,7 @@ async function importDictionary(jsonString: string): Promise<{ imported: number;
     }
 
     await saveDictionary();
+    if (count > 0) markDictionaryDirty();
     return { imported: count, errors };
   } catch (e) {
     return { imported: 0, errors: [`Parse error: ${e}`] };
@@ -527,6 +574,7 @@ function setupContextMenus(): void {
 }
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  await initPromise;
   if (!tab?.id) return;
 
   const text = info.selectionText?.trim();
@@ -535,13 +583,21 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId === 'esl-translate-selection') {
     try {
       const result = await translateWord(text);
-      // Show notification or send to content script
-      chrome.tabs.sendMessage(tab.id, {
-        type: 'SHOW_TRANSLATION',
-        payload: { word: text, translation: result },
-        requestId: Date.now().toString(),
-        timestamp: Date.now(),
-      });
+      chrome.tabs
+        .sendMessage(tab.id, {
+          type: 'SHOW_TRANSLATION',
+          payload: { word: text, translation: result },
+          requestId: Date.now().toString(),
+          timestamp: Date.now(),
+        })
+        .catch(() => {
+          chrome.notifications.create({
+            type: 'basic',
+            iconUrl: chrome.runtime.getURL('src/assets/icons/icon-48.png'),
+            title: text,
+            message: result.translatedText,
+          });
+        });
     } catch (e) {
       console.error('[ESL] Context menu translate failed:', e);
     }
@@ -571,14 +627,27 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
 // Handle extension install/update
 chrome.runtime.onInstalled.addListener((details) => {
+  setupContextMenus();
   if (details.reason === 'install') {
-    // Open welcome page
     chrome.tabs.create({ url: chrome.runtime.getURL('src/options/index.html') });
   }
 });
 
-// Periodic batched sync (every 5 minutes, only when dictionary has unsynced changes)
-setInterval(async () => {
+chrome.runtime.onStartup?.addListener(() => {
+  setupContextMenus();
+});
+
+function setupAlarms(): void {
+  try {
+    chrome.alarms?.onAlarm.addListener(async (alarm) => {
+      if (alarm.name !== SYNC_ALARM_NAME) return;
+      await initPromise;
+      await maybeRunScheduledSync();
+    });
+  } catch {}
+}
+
+async function maybeRunScheduledSync(): Promise<void> {
   if (
     dictionaryDirty &&
     settingsCache.sync.enabled &&
@@ -587,7 +656,12 @@ setInterval(async () => {
   ) {
     await syncDictionary();
   }
-}, 5 * 60 * 1000);
+  if (!dictionaryDirty) {
+    try {
+      chrome.alarms?.clear(SYNC_ALARM_NAME);
+    } catch {}
+  }
+}
 
 async function syncDictionary(override?: {
   provider?: string;
@@ -610,6 +684,7 @@ async function syncDictionary(override?: {
 
       dictionaryCache = result.words;
       dictionaryDirty = false;
+      lastSyncTimestamp = Date.now();
       await saveDictionary();
 
       if (result.code && result.code !== settingsCache.sync?.config?.syncCode) {
@@ -644,6 +719,7 @@ async function syncDictionary(override?: {
     const result = await syncWithGist(token, settingsCache.sync.config?.gistId, dictionaryCache);
     dictionaryCache = result.words;
     dictionaryDirty = false;
+    lastSyncTimestamp = Date.now();
     await saveDictionary();
     if (result.gistId && result.gistId !== settingsCache.sync.config?.gistId) {
       settingsCache = {

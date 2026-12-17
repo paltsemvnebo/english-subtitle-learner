@@ -206,6 +206,7 @@ export type MessageType =
   | 'TOGGLE_OVERLAY'
   | 'SET_SUBTITLE_MODE'
   | 'EXPLAIN_WITH_AI'
+  | 'SHOW_TRANSLATION'
   | 'SYNC_NOW'
   | 'PING';
 
@@ -293,6 +294,13 @@ export interface ExplainWithAIMessage extends BaseMessage<'EXPLAIN_WITH_AI'> {
   };
 }
 
+export interface ShowTranslationMessage extends BaseMessage<'SHOW_TRANSLATION'> {
+  payload: {
+    word: string;
+    translation: TranslationResult;
+  };
+}
+
 export interface PingMessage extends BaseMessage<'PING'> {
   payload: { source: 'content' | 'popup' | 'options' };
 }
@@ -314,6 +322,7 @@ export type ExtensionMessage =
   | SetActiveTrackMessage
   | ToggleOverlayMessage
   | ExplainWithAIMessage
+  | ShowTranslationMessage
   | PingMessage
   | BaseMessage;
 
